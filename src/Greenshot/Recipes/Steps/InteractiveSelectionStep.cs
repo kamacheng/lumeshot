@@ -176,9 +176,31 @@ namespace Greenshot.Recipes.Steps
                     payload.RawCapture.ScreenBounds.Location.X,
                     payload.RawCapture.ScreenBounds.Location.Y);
 
+                bool isClipboardOnly = string.Equals(selection.OverrideDestination, nameof(WellKnownDestinations.Clipboard), StringComparison.OrdinalIgnoreCase);
+                bool isPinning = string.Equals(selection.OverrideDestination, nameof(WellKnownDestinations.Viewer), StringComparison.OrdinalIgnoreCase);
+
+                // Clipboard exports never consume float16 HDR images; skip expensive HDR scanning/joining before cropping
+                if ((isClipboardOnly || selection.AnnotatedImage != null) && payload.RawCapture.HdrParts != null)
+                {
+                    payload.RawCapture.HdrParts.Dispose();
+                    payload.RawCapture.HdrParts = null;
+                }
+
                 if (!live)
                 {
-                    payload.RawCapture.Crop(selection.SelectedRegion);
+                    // When annotations are already baked into AnnotatedImage and we aren't pinning (no clean base needed),
+                    // avoid cropping the full-screen bitmap only to discard it immediately below.
+                    if (selection.AnnotatedImage != null && !isPinning)
+                    {
+                        payload.RawCapture.Location = selection.SelectedRegion.Location;
+                        payload.RawCapture.MoveMouseLocation(-selection.SelectedRegion.X, -selection.SelectedRegion.Y);
+                        payload.RawCapture.CaptureDetails.CropFeatures(selection.SelectedRegion);
+                        payload.RawCapture.CaptureDetails.ScreenPosition = payload.RawCapture.CaptureDetails.ScreenPosition?.Crop(selection.SelectedRegion);
+                    }
+                    else
+                    {
+                        payload.RawCapture.Crop(selection.SelectedRegion);
+                    }
                 }
                 else if (selection.Tool is ISelectionCaptureTool)
                 {
@@ -189,11 +211,26 @@ namespace Greenshot.Recipes.Steps
                 else if (!await CaptureLiveAsync(context, selection.SelectedRegion, cancellationToken).ConfigureAwait(false))
                 {
                     selection.AnnotatedImage?.Dispose();
+                    ClipboardHelper.ClipboardHandoffStore.DisposeTaskSafely(selection.PreEncodedClipboardTask);
                     return;
                 }
 
+                // Hand off pre-encoded PNG+DIB clipboard task started during CaptureWindow teardown
+                if (isClipboardOnly && selection.PreEncodedClipboardTask != null)
+                {
+                    string clipToken = ClipboardHelper.ClipboardHandoffStore.Store(selection.PreEncodedClipboardTask);
+                    if (!string.IsNullOrEmpty(clipToken))
+                    {
+                        payload.RawCapture.CaptureDetails.AddMetaData(ClipboardHelper.ClipboardHandoffStore.MetaDataKey, clipToken);
+                    }
+                }
+                else if (selection.PreEncodedClipboardTask != null)
+                {
+                    ClipboardHelper.ClipboardHandoffStore.DisposeTaskSafely(selection.PreEncodedClipboardTask);
+                }
+
                 // If pinning to screen (F3), preserve un-flattened clean base + live vector annotations for M4 secondary editing
-                if (string.Equals(selection.OverrideDestination, nameof(WellKnownDestinations.Viewer), StringComparison.OrdinalIgnoreCase)
+                if (isPinning
                     && payload.RawCapture.Image is System.Drawing.Bitmap cleanBase)
                 {
                     var liveItems = selection.Annotations as List<AnnotationItem>;
@@ -218,14 +255,8 @@ namespace Greenshot.Recipes.Steps
                 }
 
                 // Configuration is written on the UI thread (single writer, its change events have UI subscribers)
+                CaptureRegionHistory.Record(screenOffsetRect);
                 context.Ui.InvokeAsync(() => CoreConfig.LastCapturedRegion = screenOffsetRect, CancellationToken.None).FireAndLog("Store the last captured region", Log);
-                // The fixed size capture offers a captured window again (the region and fixed size tools remember their own)
-                if (selection.FinalMode == CaptureMode.Window)
-                {
-                    var selectedWindow = selection.SelectedWindow;
-                    context.Ui.InvokeAsync(() => FixedSizeCaptureTool.RememberArea(screenOffsetRect, selectedWindow == null ? null : new[] { selectedWindow }), CancellationToken.None)
-                        .FireAndLog("Remember the window capture for the fixed size capture", Log);
-                }
 
                 // A tool which takes its own image of the selection, e.g. of a plugin
                 if (selection.Tool is ISelectionCaptureTool selectionCaptureTool)

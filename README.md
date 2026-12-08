@@ -9,11 +9,13 @@ A minimal monochrome frosted-glass screenshot & pin-to-screen utility for Window
 ## Highlights
 
 - **DirectX / WGC & HDR Capture** — Powered by Greenshot 1.4 Light's Windows Graphics Capture engine with automatic HDR tone mapping, high-refresh window capture, and instant frozen or live screen selection.
-- **Precision Selection & Color Picker** — Classic pixel magnifier, live coordinate rulers, `WASD` / Arrow `1px` cursor control (`Ctrl` for `10px` jumps, with Win32 IMM32/TSF IME lockout), and one-key `HEX` / `RGB` color copy (`C` / `Shift`).
-- **In-Place Vector Annotation** — Annotate directly over the capture selection before copying, saving, or pinning: Rectangle, Ellipse, Arrow, Line, Freehand, Brush/Region Mosaic & Blur, and movable Text with full Undo/Redo.
-- **Pin-to-Screen (`F3`)** — Pin screenshots or clipboard text as floating always-on-top windows (frosted-glass note cards for text; zoom, opacity, mouse click-through, secondary vector annotation, and restore stack for image pins).
-- **Obsidian Dark Open-Glass UI** — Minimal monochrome dark glass interface inspired by [Plain Frame](https://github.com/kamacheng/plain-frame-player), high-contrast smoked-obsidian OSD pill notifications, zero shutter sound, and on-demand GitHub Releases update checking.
-- **Clean Distribution** — Portable layout (`LumeShot.exe` + `app/`) plus a native Windows 11 Acrylic single-page installer & uninstaller (`LumeShot-1.0.0-setup.exe`).
+- **Precision Selection & Color Picker** — Classic pixel magnifier, live coordinate rulers, `Space` to switch between region and window selection, `WASD` / Arrow `1px` cursor control (`Shift` for `10px` jumps, with Win32 IMM32/TSF IME lockout), `R` to cycle the last 10 capture regions, `K` for in-capture key hints, and one-key `HEX` / `RGB` color copy (`C` / `Shift`).
+- **In-Place Vector Annotation** — Annotate directly over the capture selection before copying, saving, or pinning: Rectangle, Ellipse, Arrow, Line, Freehand, Brush/Region Mosaic & Blur, Text (with mouse-wheel font scaling), and auto-incrementing **Step Badges (`① ② ③`)**, with persistent brush preferences, `Shift` proportional corner resize, and full Undo/Redo.
+- **Pin-to-Screen (`F3`)** — Pin screenshots or clipboard text as floating always-on-top windows:
+  - **Image Pins**: Live corner zoom/opacity/rotation micro-HUD, `R` 90° clockwise rotation (preserving live vector annotations), optional window shadow toggle, dashed silver mouse click-through rim, secondary vector annotation, and 15-item restore stack.
+  - **Text Pins**: Frosted-glass note cards with double-click frameless inline editing (`Ctrl+Enter` / `Esc` to save), smooth font zoom, and dashed click-through rim.
+- **Obsidian Dark Open-Glass UI** — Minimal monochrome dark glass interface inspired by [Plain Frame](https://github.com/kamacheng/plain-frame-player), subtle motion choreography, high-contrast smoked-obsidian OSD pill notifications, global hotkey conflict indicators, zero shutter sound, and on-demand GitHub Releases update checking.
+- **Clean Distribution** — Portable layout (`LumeShot.exe` + `app/`) plus a native Windows 11 Acrylic single-page installer & uninstaller (`LumeShot-<version>-setup.exe`).
 
 ## Default Shortcuts
 
@@ -25,10 +27,15 @@ A minimal monochrome frosted-glass screenshot & pin-to-screen utility for Window
 | Pin Image / Text to Screen | `F3` |
 | Hide / Show All Pins | `Shift + F3` |
 | Restore Last Closed Pin | `Ctrl + Shift + F3` |
-| Toggle Pin Mouse Click-Through | `Ctrl + Shift + T` |
-| Cursor / Selection `1px` Nudge (`10px` with `Ctrl`) | `W A S D` / `Arrow Keys` |
+| Toggle Pin Mouse Click-Through (active only when pins exist) | `Alt + F3` |
+| Cursor `1px` Nudge (`10px` with `Shift`) | `W A S D` / `Arrow Keys` |
+| Restore Recent Capture Region (cycles last 10) | `R` |
+| Show / Hide Capture Key Hints | `K` |
 | Copy Pixel Color / Toggle `HEX` & `RGB` | `C` / `Shift` |
 | Switch Frozen / Live Screen Mode | `L` |
+| Annotation Tools (Rect / Ellipse / Arrow / Line / Pen / Mosaic / Text / Step ①②③) | `1` – `8` |
+| Image Pin Rotate 90° CW / Secondary Annotation | `R` / `Space` |
+| Text Pin Inline Edit (`Ctrl+Enter` or `Esc` to save) | `Double-Click` |
 | Confirm Copy / Cancel | `Double-Click` or `Enter` / `Right-Click` or `Esc` |
 
 ## Build from Source

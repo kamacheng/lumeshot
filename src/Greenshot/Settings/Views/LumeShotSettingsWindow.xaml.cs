@@ -498,13 +498,31 @@ namespace Greenshot.Settings.Views
 
         private void RefreshHotkeyButtons()
         {
-            SetKeycapText(HotkeyRegionBtn, _conf.RegionHotkey, "Region");
-            SetKeycapText(HotkeyFullscreenBtn, _conf.FullscreenHotkey, "Fullscreen");
-            SetKeycapText(HotkeyLastRegionBtn, _conf.LastregionHotkey, "LastRegion");
-            SetKeycapText(HotkeyPinBtn, _conf.ClipboardHotkey, "Pin");
+            bool anyConflict = false;
+            anyConflict |= SetKeycapText(HotkeyRegionBtn, _conf.RegionHotkey, "Region", RecipeManager.RecipeIdRegion);
+            anyConflict |= SetKeycapText(HotkeyFullscreenBtn, _conf.FullscreenHotkey, "Fullscreen", RecipeManager.RecipeIdFullScreen);
+            anyConflict |= SetKeycapText(HotkeyLastRegionBtn, _conf.LastregionHotkey, "LastRegion", RecipeManager.RecipeIdLastRegion);
+            anyConflict |= SetKeycapText(HotkeyPinBtn, _conf.ClipboardHotkey, "Pin", RecipeManager.RecipeIdClipboard);
+
+            if (_recordingSlot == null)
+            {
+                HotkeyHintText.Text = anyConflict
+                    ? "● 橙色按键表示已被其他程序占用，点击重新录入即可 · Esc 取消 · Backspace 清空"
+                    : "点击按键框直接录入 · Esc 取消 · Backspace 清空";
+                if (anyConflict)
+                {
+                    var warnFg = new SolidColorBrush(Color.FromArgb(0xEE, 0xFF, 0xA8, 0x4C));
+                    warnFg.Freeze();
+                    HotkeyHintText.Foreground = warnFg;
+                }
+                else
+                {
+                    HotkeyHintText.Foreground = (Brush)Resources["PfTextMuted"];
+                }
+            }
         }
 
-        private void SetKeycapText(Button btn, string hotkey, string slot)
+        private bool SetKeycapText(Button btn, string hotkey, string slot, string recipeId)
         {
             bool isRecording = string.Equals(_recordingSlot, slot, StringComparison.Ordinal);
             if (isRecording)
@@ -512,15 +530,45 @@ namespace Greenshot.Settings.Views
                 btn.Content = "按下组合键...";
                 btn.Background = (Brush)Resources["PfKeycapRecordingBg"];
                 btn.BorderBrush = (Brush)Resources["PfAccentBar"];
-                return;
+                btn.ToolTip = "按下新快捷键，Esc 取消";
+                return false;
             }
 
             string display = HotkeyManager.GetLocalizedHotkeyStringFromString(hotkey);
-            btn.Content = string.IsNullOrWhiteSpace(display) || string.Equals(display, "None", StringComparison.OrdinalIgnoreCase)
-                ? "未设置"
-                : display;
-            btn.Background = (Brush)Resources["PfKeycapBg"];
-            btn.BorderBrush = (Brush)Resources["PfKeycapBorder"];
+            bool isEmpty = string.IsNullOrWhiteSpace(display) || string.Equals(display, "None", StringComparison.OrdinalIgnoreCase);
+
+            bool conflict = false;
+            if (!isEmpty)
+            {
+                try
+                {
+                    var trigger = TriggerManager.Instance.FindHotkeyTriggerForRecipe(recipeId);
+                    conflict = trigger?.IsRegistrationFailed == true;
+                }
+                catch
+                {
+                    // Safe in standalone test hosts
+                }
+            }
+
+            btn.Content = isEmpty ? "未设置" : (conflict ? $"● {display}" : display);
+            if (conflict)
+            {
+                var bg = new SolidColorBrush(Color.FromArgb(0x24, 0xFF, 0x9F, 0x0A));
+                bg.Freeze();
+                var bd = new SolidColorBrush(Color.FromArgb(0xCC, 0xFF, 0x9F, 0x0A));
+                bd.Freeze();
+                btn.Background = bg;
+                btn.BorderBrush = bd;
+                btn.ToolTip = $"快捷键 {display} 已被其他程序占用，点击重新录入";
+            }
+            else
+            {
+                btn.Background = (Brush)Resources["PfKeycapBg"];
+                btn.BorderBrush = (Brush)Resources["PfKeycapBorder"];
+                btn.ToolTip = "点击录入快捷键";
+            }
+            return conflict;
         }
 
         private void HotkeyButton_Click(object sender, RoutedEventArgs e)

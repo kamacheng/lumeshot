@@ -60,6 +60,7 @@ namespace Greenshot.Capturing.Views
         private ColorFormatMode _colorFormatMode = ColorFormatMode.Hex;
         private Color _currentPickedColor = Colors.Black;
         private bool _shiftPressedIdle;
+        private int _regionHistoryCursor = -1;
 
         // In-place selection editing & annotation state
         private bool _isEditingSelection;
@@ -112,6 +113,11 @@ namespace Greenshot.Capturing.Views
         /// Editable vector annotations in selection-local pixel coordinates (carried over to M4 PinWindow).
         /// </summary>
         public List<AnnotationItem> Annotations { get; private set; }
+
+        /// <summary>
+        /// Background task pre-encoding PNG+DIB clipboard formats in parallel while CaptureWindow tears down on Copy.
+        /// </summary>
+        public Task<ClipboardHelper.ClipboardContent> PreEncodedClipboardTask { get; private set; }
 
         private void InitializeLumeShotOverlays()
         {
@@ -174,10 +180,18 @@ namespace Greenshot.Capturing.Views
             AnnotationHost.InlineTextStateChanged -= SetCaptureImeEnabled;
             ToolbarHost.DetachCanvas();
             AnnotationHost.SourceBitmap = null;
-            if (_modelessResult != true && DialogResult != true && AnnotatedBitmap != null)
+            if (_modelessResult != true && DialogResult != true)
             {
-                AnnotatedBitmap.Dispose();
-                AnnotatedBitmap = null;
+                if (AnnotatedBitmap != null)
+                {
+                    AnnotatedBitmap.Dispose();
+                    AnnotatedBitmap = null;
+                }
+                if (PreEncodedClipboardTask != null)
+                {
+                    ClipboardHelper.ClipboardHandoffStore.DisposeTaskSafely(PreEncodedClipboardTask);
+                    PreEncodedClipboardTask = null;
+                }
             }
         }
 
@@ -378,6 +392,7 @@ namespace Greenshot.Capturing.Views
             ToolbarHost.RefreshUiState();
 
             UpdateEditSelectionVisuals(refreshObfuscateSource: true);
+            ToolbarHost.PlayRevealAnimation();
 
             if (!IsActive && !_live)
             {
@@ -407,6 +422,7 @@ namespace Greenshot.Capturing.Views
             _editDragMode = EditDragMode.None;
             _editHandleIndex = -1;
             _editSelectionRect = NativeRect.Empty;
+            _regionHistoryCursor = -1;
 
             DimmingPath.Visibility = Visibility.Collapsed;
             EditChromeLayer.Visibility = Visibility.Collapsed;
@@ -438,6 +454,11 @@ namespace Greenshot.Capturing.Views
             AnnotationHost.CommitInlineText();
 
             _captureRect = _editSelectionRect;
+            CaptureRegionHistory.Record(new NativeRect(
+                _screenBounds.X + _editSelectionRect.X,
+                _screenBounds.Y + _editSelectionRect.Y,
+                _editSelectionRect.Width,
+                _editSelectionRect.Height));
             ConfirmAction = action;
             var items = AnnotationHost.CloneItems();
             Annotations = items;
@@ -462,6 +483,43 @@ namespace Greenshot.Capturing.Views
             {
                 AnnotatedBitmap?.Dispose();
                 AnnotatedBitmap = null;
+            }
+
+            // Kick off PNG+DIB clipboard encoding on the ThreadPool right now so it runs in parallel with WPF HWND teardown
+            if (PreEncodedClipboardTask != null)
+            {
+                ClipboardHelper.ClipboardHandoffStore.DisposeTaskSafely(PreEncodedClipboardTask);
+                PreEncodedClipboardTask = null;
+            }
+            if (action == CaptureConfirmAction.Copy)
+            {
+                Bitmap copyBmp = null;
+                try
+                {
+                    if (AnnotatedBitmap != null)
+                    {
+                        copyBmp = (Bitmap)ImageHelper.Clone(AnnotatedBitmap);
+                    }
+                    else if (_capture?.Image is Bitmap fullSrc)
+                    {
+                        copyBmp = CropBitmapSafe(fullSrc, _editSelectionRect);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Log.Debug("Failed to prepare pre-encoded clipboard bitmap; will fall back to normal export path", ex);
+                    copyBmp?.Dispose();
+                    copyBmp = null;
+                }
+
+                if (copyBmp != null)
+                {
+                    // PARALLEL: encode PNG+DIB clipboard formats on the thread pool while WPF tears down the full-screen overlay HWND.
+                    // Ownership of copyBmp transfers to ClipboardContent so BitmapData locks remain valid until clipboard write finishes.
+#pragma warning disable RS0030 // R10: documented parallel branch
+                    PreEncodedClipboardTask = Task.Run(() => ClipboardHelper.CreateContentOwningImage(copyBmp));
+#pragma warning restore RS0030
+                }
             }
 
             Finish(true);
@@ -787,6 +845,35 @@ namespace Greenshot.Capturing.Views
                     case 7: left = px; break;
                 }
 
+                // Hold Shift while dragging any corner handle (0, 2, 4, 6) to preserve original aspect ratio
+                bool isCorner = _editHandleIndex == 0 || _editHandleIndex == 2 || _editHandleIndex == 4 || _editHandleIndex == 6;
+                if (isCorner && (Keyboard.Modifiers & ModifierKeys.Shift) != 0 && _editDragStartRect.Width > 0 && _editDragStartRect.Height > 0)
+                {
+                    double aspect = (double)_editDragStartRect.Width / _editDragStartRect.Height;
+                    int rawW = Math.Max(MinSelectionSize, Math.Abs(right - left));
+                    int rawH = Math.Max(MinSelectionSize, Math.Abs(bottom - top));
+                    if (rawW / aspect >= rawH)
+                    {
+                        rawH = Math.Max(MinSelectionSize, (int)Math.Round(rawW / aspect));
+                    }
+                    else
+                    {
+                        rawW = Math.Max(MinSelectionSize, (int)Math.Round(rawH * aspect));
+                    }
+
+                    switch (_editHandleIndex)
+                    {
+                        case 0: left = right - rawW; top = bottom - rawH; break;
+                        case 2: right = left + rawW; top = bottom - rawH; break;
+                        case 4: right = left + rawW; bottom = top + rawH; break;
+                        case 6: left = right - rawW; bottom = top + rawH; break;
+                    }
+                    left = Math.Max(0, Math.Min(_screenBounds.Width - MinSelectionSize, left));
+                    top = Math.Max(0, Math.Min(_screenBounds.Height - MinSelectionSize, top));
+                    right = Math.Max(left + MinSelectionSize, Math.Min(_screenBounds.Width, right));
+                    bottom = Math.Max(top + MinSelectionSize, Math.Min(_screenBounds.Height, bottom));
+                }
+
                 int normL = Math.Min(left, right);
                 int normR = Math.Max(left, right);
                 int normT = Math.Min(top, bottom);
@@ -910,6 +997,9 @@ namespace Greenshot.Capturing.Views
             {
                 switch (key)
                 {
+                    case Key.R:
+                        CycleRecentCaptureRegion();
+                        return true;
                     case Key.Enter:
                         ConfirmEdit(CaptureConfirmAction.Copy);
                         return true;
@@ -935,7 +1025,7 @@ namespace Greenshot.Capturing.Views
                         }
                         return true;
 
-                    // Quick tool switching 1..7
+                    // Quick tool switching 1..8
                     case Key.D1: ToggleTool(AnnotationToolKind.Rectangle); return true;
                     case Key.D2: ToggleTool(AnnotationToolKind.Ellipse); return true;
                     case Key.D3: ToggleTool(AnnotationToolKind.Arrow); return true;
@@ -943,6 +1033,7 @@ namespace Greenshot.Capturing.Views
                     case Key.D5: ToggleTool(AnnotationToolKind.Freehand); return true;
                     case Key.D6: ToggleTool(AnnotationToolKind.Obfuscate); return true;
                     case Key.D7: ToggleTool(AnnotationToolKind.Text); return true;
+                    case Key.D8: ToggleTool(AnnotationToolKind.StepNumber); return true;
 
                     // 1px selection nudging (Arrows / WASD), Shift+Arrows/WASD for 1px resize
                     case Key.Left:
@@ -964,6 +1055,47 @@ namespace Greenshot.Capturing.Views
                 }
             }
 
+            return true;
+        }
+
+        internal bool CycleRecentCaptureRegion()
+        {
+            if (_closed || _finishing)
+            {
+                return false;
+            }
+
+            var history = CaptureRegionHistory.GetSnapshot();
+            if (history.Count == 0)
+            {
+                CinemaOsdWindow.ShowMessage("暂无历史截取范围", 1400);
+                return true;
+            }
+
+            if (_isEditingSelection && AnnotationHost.HasAnnotations)
+            {
+                CinemaOsdWindow.ShowMessage("当前已有标注 · 撤销或右键重选后再按 R 切换", 1600);
+                return true;
+            }
+
+            _regionHistoryCursor = (_regionHistoryCursor + 1) % history.Count;
+            var screenRect = history[_regionHistoryCursor];
+            var localRect = ClampSelectionRect(new NativeRect(
+                screenRect.X - _screenBounds.X,
+                screenRect.Y - _screenBounds.Y,
+                screenRect.Width,
+                screenRect.Height));
+
+            if (!_isEditingSelection)
+            {
+                TryEnterEditMode(localRect, null);
+            }
+            else
+            {
+                ApplySelectionRectChange(localRect, refreshObfuscateSource: true);
+            }
+
+            CinemaOsdWindow.ShowMessage($"历史选区 ({_regionHistoryCursor + 1}/{history.Count}) · {localRect.Width} × {localRect.Height}", 1400);
             return true;
         }
 

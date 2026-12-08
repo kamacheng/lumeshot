@@ -16,7 +16,8 @@ namespace Greenshot.Annotation
         Line,
         Freehand,
         Obfuscate,
-        Text
+        Text,
+        StepNumber
     }
 
     public enum ObfuscateMode
@@ -144,6 +145,14 @@ namespace Greenshot.Annotation
         public string Text { get; set; } = string.Empty;
         public double FontSize { get; set; } = 20.0;
         public TextBadgeStyle TextStyle { get; set; } = TextBadgeStyle.Outlined;
+        public int StepNumber { get; set; } = 1;
+
+        public double GetStepBadgeRadius()
+        {
+            if (StrokeThickness <= 2.5) return 11.5;
+            if (StrokeThickness <= 5.0) return 14.5;
+            return 18.5;
+        }
 
         /// <summary>
         /// Cached measured text bounds (updated by renderer during layout/render).
@@ -176,6 +185,10 @@ namespace Greenshot.Annotation
                     double padX = TextStyle == TextBadgeStyle.Pill ? 16 : 6;
                     double padY = TextStyle == TextBadgeStyle.Pill ? 8 : 4;
                     return new Rect(Start.X, Start.Y, Math.Max(24, MeasuredTextSize.Width + padX), Math.Max(20, MeasuredTextSize.Height + padY));
+
+                case AnnotationToolKind.StepNumber:
+                    double r = GetStepBadgeRadius();
+                    return new Rect(Start.X - r, Start.Y - r, r * 2.0, r * 2.0);
 
                 default:
                     double x = Math.Min(Start.X, End.X);
@@ -216,6 +229,7 @@ namespace Greenshot.Annotation
                 Text = Text,
                 FontSize = FontSize,
                 TextStyle = TextStyle,
+                StepNumber = StepNumber,
                 MeasuredTextSize = MeasuredTextSize
             };
         }
@@ -230,6 +244,107 @@ namespace Greenshot.Annotation
         public static List<AnnotationItem> CloneList(IEnumerable<AnnotationItem> items)
         {
             return items == null ? new List<AnnotationItem>() : items.Select(i => i.Clone()).ToList();
+        }
+    }
+
+    /// <summary>
+    /// Remembers last-used annotation brush color, size, obfuscate mode/shape, and text style across captures and restarts.
+    /// </summary>
+    public static class AnnotationPreferences
+    {
+        private static readonly object SyncLock = new object();
+        private static bool _loaded;
+
+        public static Color Color { get; private set; } = Color.FromRgb(0xFF, 0x3B, 0x30);
+        public static double Thickness { get; private set; } = 3.5;
+        public static double FontSize { get; private set; } = 22.0;
+        public static ObfuscateMode ObfuscateMode { get; private set; } = ObfuscateMode.Mosaic;
+        public static ObfuscateShape ObfuscateShape { get; private set; } = ObfuscateShape.Brush;
+        public static TextBadgeStyle TextStyle { get; private set; } = TextBadgeStyle.Outlined;
+
+        private static string PrefsPath => System.IO.Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "LumeShot",
+            "annotation_prefs.txt");
+
+        public static void EnsureLoaded()
+        {
+            lock (SyncLock)
+            {
+                if (_loaded) return;
+                _loaded = true;
+                try
+                {
+                    if (!System.IO.File.Exists(PrefsPath)) return;
+                    foreach (string line in System.IO.File.ReadAllLines(PrefsPath))
+                    {
+                        int eq = line.IndexOf('=');
+                        if (eq <= 0) continue;
+                        string key = line.Substring(0, eq).Trim();
+                        string val = line.Substring(eq + 1).Trim();
+                        switch (key)
+                        {
+                            case "Color":
+                                if (ColorConverter.ConvertFromString(val) is Color c) Color = c;
+                                break;
+                            case "Thickness":
+                                if (double.TryParse(val, NumberStyles.Float, CultureInfo.InvariantCulture, out double t) && t >= 1.0 && t <= 20.0) Thickness = t;
+                                break;
+                            case "FontSize":
+                                if (double.TryParse(val, NumberStyles.Float, CultureInfo.InvariantCulture, out double f) && f >= 10.0 && f <= 72.0) FontSize = f;
+                                break;
+                            case "ObfuscateMode":
+                                if (Enum.TryParse(val, true, out ObfuscateMode om)) ObfuscateMode = om;
+                                break;
+                            case "ObfuscateShape":
+                                if (Enum.TryParse(val, true, out ObfuscateShape os)) ObfuscateShape = os;
+                                break;
+                            case "TextStyle":
+                                if (Enum.TryParse(val, true, out TextBadgeStyle ts)) TextStyle = ts;
+                                break;
+                        }
+                    }
+                }
+                catch
+                {
+                    // Ignore unreadable prefs file
+                }
+            }
+        }
+
+        public static void Save(Color color, double thickness, double fontSize, ObfuscateMode obfMode, ObfuscateShape obfShape, TextBadgeStyle textStyle)
+        {
+            lock (SyncLock)
+            {
+                _loaded = true;
+                Color = color;
+                Thickness = thickness;
+                FontSize = fontSize;
+                ObfuscateMode = obfMode;
+                ObfuscateShape = obfShape;
+                TextStyle = textStyle;
+                try
+                {
+                    string dir = System.IO.Path.GetDirectoryName(PrefsPath);
+                    if (!string.IsNullOrEmpty(dir) && !System.IO.Directory.Exists(dir))
+                    {
+                        System.IO.Directory.CreateDirectory(dir);
+                    }
+                    System.IO.File.WriteAllLines(PrefsPath, new[]
+                    {
+                        string.Format(CultureInfo.InvariantCulture, "Color=#{0:X2}{1:X2}{2:X2}", color.R, color.G, color.B),
+                        string.Format(CultureInfo.InvariantCulture, "Thickness={0:0.##}", thickness),
+                        string.Format(CultureInfo.InvariantCulture, "FontSize={0:0.##}", fontSize),
+                        $"ObfuscateMode={obfMode}",
+                        $"ObfuscateShape={obfShape}",
+                        $"TextStyle={textStyle}"
+                    });
+                }
+                catch
+                {
+                    // Best-effort persistence
+                }
+            }
         }
     }
 

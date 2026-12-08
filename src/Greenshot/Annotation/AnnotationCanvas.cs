@@ -77,6 +77,26 @@ namespace Greenshot.Annotation
             RenderOptions.SetBitmapScalingMode(this, BitmapScalingMode.HighQuality);
             TextOptions.SetTextFormattingMode(this, TextFormattingMode.Ideal);
             TextOptions.SetTextRenderingMode(this, TextRenderingMode.Grayscale);
+
+            AnnotationPreferences.EnsureLoaded();
+            _currentColor = AnnotationPreferences.Color;
+            _currentThickness = AnnotationPreferences.Thickness;
+            _currentFontSize = AnnotationPreferences.FontSize;
+            _currentObfuscateMode = AnnotationPreferences.ObfuscateMode;
+            _currentObfuscateShape = AnnotationPreferences.ObfuscateShape;
+            _currentObfuscateStrength = ThicknessToObfuscateStrength(_currentThickness);
+            _currentTextStyle = AnnotationPreferences.TextStyle;
+        }
+
+        private void PersistStylePreferences()
+        {
+            AnnotationPreferences.Save(
+                _currentColor,
+                _currentThickness,
+                _currentFontSize,
+                _currentObfuscateMode,
+                _currentObfuscateShape,
+                _currentTextStyle);
         }
 
         public BitmapSource SourceBitmap
@@ -131,6 +151,7 @@ namespace Greenshot.Annotation
                 {
                     ApplyInlineTextStyle();
                 }
+                PersistStylePreferences();
                 StateChanged?.Invoke();
             }
         }
@@ -155,6 +176,7 @@ namespace Greenshot.Annotation
                     InvalidateVisual();
                 }
                 _currentObfuscateStrength = ThicknessToObfuscateStrength(value);
+                PersistStylePreferences();
                 StateChanged?.Invoke();
             }
         }
@@ -176,6 +198,7 @@ namespace Greenshot.Annotation
                 {
                     ApplyInlineTextStyle();
                 }
+                PersistStylePreferences();
                 StateChanged?.Invoke();
             }
         }
@@ -192,6 +215,7 @@ namespace Greenshot.Annotation
                     _selectedItem.ObfuscateStyle = value;
                     InvalidateVisual();
                 }
+                PersistStylePreferences();
                 StateChanged?.Invoke();
             }
         }
@@ -206,6 +230,7 @@ namespace Greenshot.Annotation
                     _currentObfuscateShape = value;
                     UpdateCursor(_hoverPoint);
                     InvalidateVisual();
+                    PersistStylePreferences();
                     StateChanged?.Invoke();
                 }
             }
@@ -227,6 +252,7 @@ namespace Greenshot.Annotation
                 {
                     ApplyInlineTextStyle();
                 }
+                PersistStylePreferences();
                 StateChanged?.Invoke();
             }
         }
@@ -427,6 +453,51 @@ namespace Greenshot.Annotation
                     InvalidateVisual();
                     StateChanged?.Invoke();
                 }
+                return;
+            }
+
+            // 3b. StepNumber tool (① ② ③): click existing badge to move it, or click empty space to stamp next sequential step
+            if (_activeTool == AnnotationToolKind.StepNumber)
+            {
+                var existingStep = HitTestItem(pt);
+                if (existingStep != null && existingStep.Kind == AnnotationToolKind.StepNumber)
+                {
+                    _selectedItem = existingStep;
+                    SyncStyleFromSelected(existingStep);
+                    _dragMode = DragMode.Moving;
+                    _dragStartPoint = pt;
+                    _lastDragPoint = pt;
+                    _preDragSnapshot = AnnotationItem.CloneList(_items);
+                    _dragMoved = false;
+                    CaptureMouse();
+                    InvalidateVisual();
+                    StateChanged?.Invoke();
+                }
+                else
+                {
+                    int nextNum = ComputeNextStepNumber();
+                    _history.PushSnapshot(_items);
+                    var badge = new AnnotationItem
+                    {
+                        Kind = AnnotationToolKind.StepNumber,
+                        Start = pt,
+                        End = pt,
+                        StrokeColor = _currentColor,
+                        StrokeThickness = _currentThickness,
+                        StepNumber = nextNum
+                    };
+                    _items.Add(badge);
+                    _selectedItem = badge;
+                    _dragMode = DragMode.Moving;
+                    _dragStartPoint = pt;
+                    _lastDragPoint = pt;
+                    _preDragSnapshot = null; // Already pushed before stamp
+                    _dragMoved = false;
+                    CaptureMouse();
+                    InvalidateVisual();
+                    StateChanged?.Invoke();
+                }
+                e.Handled = true;
                 return;
             }
 
@@ -833,6 +904,35 @@ namespace Greenshot.Annotation
             }
         }
 
+        protected override void OnPreviewMouseWheel(MouseWheelEventArgs e)
+        {
+            base.OnPreviewMouseWheel(e);
+            if (IsEditingText || (_selectedItem != null && _selectedItem.Kind == AnnotationToolKind.Text))
+            {
+                double delta = e.Delta > 0 ? 2.0 : -2.0;
+                double cur = IsEditingText ? _currentFontSize : _selectedItem.FontSize;
+                double next = Math.Max(12.0, Math.Min(72.0, cur + delta));
+                if (Math.Abs(next - cur) > 0.1)
+                {
+                    CurrentFontSize = next;
+                }
+                e.Handled = true;
+            }
+        }
+
+        private int ComputeNextStepNumber()
+        {
+            int max = 0;
+            foreach (var item in _items)
+            {
+                if (item.Kind == AnnotationToolKind.StepNumber && item.StepNumber > max)
+                {
+                    max = item.StepNumber;
+                }
+            }
+            return max + 1;
+        }
+
         private AnnotationItem HitTestItem(Point pt)
         {
             for (int i = _items.Count - 1; i >= 0; i--)
@@ -889,6 +989,9 @@ namespace Greenshot.Annotation
                     var tb = item.GetBounds();
                     tb.Inflate(4.0, 4.0);
                     return tb.Contains(pt);
+
+                case AnnotationToolKind.StepNumber:
+                    return (pt - item.Start).Length <= item.GetStepBadgeRadius() + 4.0;
 
                 case AnnotationToolKind.Rectangle:
                     var rb = item.GetBounds();

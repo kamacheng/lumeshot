@@ -44,6 +44,35 @@ namespace Greenshot.Destinations
         {
             try
             {
+                // Fast path: consume PNG+DIB payload pre-encoded in parallel while CaptureWindow closed
+                if (request.Metadata?.MetaData != null
+                    && request.Metadata.MetaData.TryGetValue(ClipboardHelper.ClipboardHandoffStore.MetaDataKey, out string handoffToken)
+                    && ClipboardHelper.ClipboardHandoffStore.TryTake(handoffToken, out var preTask)
+                    && preTask != null)
+                {
+                    ClipboardHelper.ClipboardContent preContent = null;
+                    try
+                    {
+                        preContent = await preTask.ConfigureAwait(false);
+                    }
+                    catch
+                    {
+                        preContent = null;
+                    }
+
+                    if (preContent != null)
+                    {
+                        using (preContent)
+                        {
+                            if (preContent.HasData)
+                            {
+                                await ClipboardHelper.SetClipboardDataAsync(preContent.Contents, ClipboardHelper.CreateAccessOptions(), cancellationToken).ConfigureAwait(false);
+                                return ExportResult.Succeeded();
+                            }
+                        }
+                    }
+                }
+
                 using var lease = await request.Source.RenderAsync(new SurfaceOutputSettings(WellKnownFileFormats.Png, 100, false), cancellationToken).ConfigureAwait(false);
                 await ClipboardService.Current.SetImageAsync(lease.Image, cancellationToken: cancellationToken).ConfigureAwait(false);
                 return ExportResult.Succeeded();

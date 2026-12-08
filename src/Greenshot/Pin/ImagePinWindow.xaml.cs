@@ -9,7 +9,9 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 using Dapplo.Ini;
 using Dapplo.Windows.Common.Structs;
 using Greenshot.Annotation;
@@ -73,9 +75,9 @@ namespace Greenshot.Pin
         private const uint SwpNoActivate = 0x0010;
 
         private Bitmap _cleanBaseBitmap;
-        private readonly BitmapSource _baseSource;
-        private readonly int _pixelWidth;
-        private readonly int _pixelHeight;
+        private BitmapSource _baseSource;
+        private int _pixelWidth;
+        private int _pixelHeight;
         private readonly NativeRect _initialScreenRect;
         private readonly bool _hasExplicitBounds;
         private readonly double _initialLeft;
@@ -85,8 +87,10 @@ namespace Greenshot.Pin
         private double _pinOpacity = 1.0;
         private bool _isClickThrough;
         private bool _isAnnotating;
+        private bool _showShadow = true;
         private bool _suppressArchive;
         private PinToolbarWindow _toolbarWindow;
+        private DispatcherTimer _microHudTimer;
 
         public ImagePinWindow(Bitmap cleanBaseBitmap, IEnumerable<AnnotationItem> initialAnnotations, NativeRect initialScreenRect)
         {
@@ -133,6 +137,7 @@ namespace Greenshot.Pin
             if (HasAnyTransparentPixel(_cleanBaseBitmap))
             {
                 // Avoid dark opaque ShadowLayer sheet bleeding behind transparent PNG cutouts/icons
+                _showShadow = false;
                 ShadowLayer.Visibility = Visibility.Collapsed;
             }
             AnnotationHost.Width = _pixelWidth;
@@ -341,11 +346,109 @@ namespace Greenshot.Pin
             }
 
             UpdateRimVisual();
+            PlayEntranceReveal();
             Activate();
+        }
+
+        private void PlayEntranceReveal()
+        {
+            if (!SystemParameters.ClientAreaAnimation)
+            {
+                return;
+            }
+
+            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+            var dur = TimeSpan.FromMilliseconds(130);
+            PinScale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.96, 1.0, dur) { EasingFunction = ease });
+            PinScale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.96, 1.0, dur) { EasingFunction = ease });
+            OuterGrid.BeginAnimation(OpacityProperty, new DoubleAnimation(0.0, 1.0, dur) { EasingFunction = ease });
+        }
+
+        private void ShowMicroHud(string text)
+        {
+            MicroHudText.Text = text;
+            if (SystemParameters.ClientAreaAnimation)
+            {
+                MicroHud.BeginAnimation(OpacityProperty, new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(90)));
+            }
+            else
+            {
+                MicroHud.BeginAnimation(OpacityProperty, null);
+                MicroHud.Opacity = 1.0;
+            }
+
+            if (_microHudTimer == null)
+            {
+                _microHudTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(680) };
+                _microHudTimer.Tick += (_, _) =>
+                {
+                    _microHudTimer.Stop();
+                    if (SystemParameters.ClientAreaAnimation)
+                    {
+                        MicroHud.BeginAnimation(OpacityProperty, new DoubleAnimation(0.0, TimeSpan.FromMilliseconds(180)));
+                    }
+                    else
+                    {
+                        MicroHud.Opacity = 0.0;
+                    }
+                };
+            }
+            _microHudTimer.Stop();
+            _microHudTimer.Start();
+        }
+
+        internal void Rotate90Clockwise()
+        {
+            if (_cleanBaseBitmap == null) return;
+            AnnotationHost.CommitInlineText();
+
+            int oldH = _pixelHeight;
+            _cleanBaseBitmap.RotateFlip(RotateFlipType.Rotate90FlipNone);
+            _pixelWidth = Math.Max(1, _cleanBaseBitmap.Width);
+            _pixelHeight = Math.Max(1, _cleanBaseBitmap.Height);
+            _baseSource = AnnotationRenderer.ConvertBitmapToBitmapSource(_cleanBaseBitmap);
+
+            // Transform all live vector annotations 90° CW: (x, y) -> (oldH - y, x)
+            var rotatedItems = AnnotationHost.CloneItems();
+            foreach (var item in rotatedItems)
+            {
+                item.Start = RotatePointCw(item.Start, oldH);
+                item.End = RotatePointCw(item.End, oldH);
+                if (item.Points != null)
+                {
+                    for (int i = 0; i < item.Points.Count; i++)
+                    {
+                        item.Points[i] = RotatePointCw(item.Points[i], oldH);
+                    }
+                }
+            }
+
+            ImageStage.Width = _pixelWidth;
+            ImageStage.Height = _pixelHeight;
+            BaseImage.Source = _baseSource;
+            AnnotationHost.Width = _pixelWidth;
+            AnnotationHost.Height = _pixelHeight;
+            AnnotationHost.SourceBitmap = _baseSource;
+            AnnotationHost.LoadItems(rotatedItems);
+
+            ApplyZoomLayout(preserveCenter: true);
+            ShowMicroHud("旋转 90°");
+        }
+
+        private static System.Windows.Point RotatePointCw(System.Windows.Point pt, int oldHeight)
+        {
+            return new System.Windows.Point(oldHeight - pt.Y, pt.X);
+        }
+
+        private void SetShadowVisible(bool visible)
+        {
+            _showShadow = visible;
+            ShadowLayer.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
         }
 
         private void OnClosed(object sender, EventArgs e)
         {
+            _microHudTimer?.Stop();
             CloseToolbarWindow();
             PinManager.Unregister(this);
 
@@ -434,6 +537,15 @@ namespace Greenshot.Pin
 
         private void UpdateRimVisual()
         {
+            if (_isClickThrough)
+            {
+                RimBorder.Visibility = Visibility.Collapsed;
+                ClickThroughRim.Visibility = Visibility.Visible;
+                return;
+            }
+
+            ClickThroughRim.Visibility = Visibility.Collapsed;
+            RimBorder.Visibility = Visibility.Visible;
             if (_isAnnotating)
             {
                 RimBorder.BorderBrush = new SolidColorBrush(Color.FromArgb(0xDC, 0xFF, 0xFF, 0xFF));
@@ -637,7 +749,7 @@ namespace Greenshot.Pin
             if (Math.Abs(clamped - _zoom) < 0.001) return;
             _zoom = clamped;
             ApplyZoomLayout(preserveCenter: true);
-            CinemaOsdWindow.ShowMessage($"缩放 · {Math.Round(_zoom * 100):0}%", 900);
+            ShowMicroHud($"{Math.Round(_zoom * 100):0}%");
         }
 
         private void SetPinOpacity(double newOpacity)
@@ -646,7 +758,7 @@ namespace Greenshot.Pin
             if (Math.Abs(clamped - _pinOpacity) < 0.005) return;
             _pinOpacity = clamped;
             ApplyOpacityVisuals();
-            CinemaOsdWindow.ShowMessage($"透明度 · {Math.Round(_pinOpacity * 100):0}%", 900);
+            ShowMicroHud($"不透明度 {Math.Round(_pinOpacity * 100):0}%");
         }
 
         private void ApplyOpacityVisuals()
@@ -654,6 +766,7 @@ namespace Greenshot.Pin
             // Keep Window.Opacity = 1.0 so ContentHost (#02 hit floor) never passes clicks/wheel through at low opacity
             StageViewbox.Opacity = _pinOpacity;
             RimBorder.Opacity = _pinOpacity;
+            ClickThroughRim.Opacity = _pinOpacity;
             ShadowLayer.Opacity = _pinOpacity;
         }
 
@@ -696,7 +809,7 @@ namespace Greenshot.Pin
                         return;
                     case Key.T when !shift:
                         SetClickThrough(!_isClickThrough);
-                        CinemaOsdWindow.ShowMessage(_isClickThrough ? "已开启鼠标穿透 · Ctrl+Shift+T 恢复" : "已解除鼠标穿透");
+                        CinemaOsdWindow.ShowMessage(_isClickThrough ? "已开启鼠标穿透 · Alt+F3 恢复" : "已解除鼠标穿透");
                         e.Handled = true;
                         return;
                 }
@@ -751,7 +864,12 @@ namespace Greenshot.Pin
                         e.Handled = true;
                         return;
 
-                    // Quick tool keys 1..7 when annotating
+                    case Key.R when !_isAnnotating:
+                        Rotate90Clockwise();
+                        e.Handled = true;
+                        return;
+
+                    // Quick tool keys 1..8 when annotating
                     case Key.D1 when _isAnnotating: ToggleAnnotationTool(AnnotationToolKind.Rectangle); e.Handled = true; return;
                     case Key.D2 when _isAnnotating: ToggleAnnotationTool(AnnotationToolKind.Ellipse); e.Handled = true; return;
                     case Key.D3 when _isAnnotating: ToggleAnnotationTool(AnnotationToolKind.Arrow); e.Handled = true; return;
@@ -759,6 +877,7 @@ namespace Greenshot.Pin
                     case Key.D5 when _isAnnotating: ToggleAnnotationTool(AnnotationToolKind.Freehand); e.Handled = true; return;
                     case Key.D6 when _isAnnotating: ToggleAnnotationTool(AnnotationToolKind.Obfuscate); e.Handled = true; return;
                     case Key.D7 when _isAnnotating: ToggleAnnotationTool(AnnotationToolKind.Text); e.Handled = true; return;
+                    case Key.D8 when _isAnnotating: ToggleAnnotationTool(AnnotationToolKind.StepNumber); e.Handled = true; return;
                 }
             }
         }
@@ -857,6 +976,7 @@ namespace Greenshot.Pin
             menu.Items.Add(ThemedMenu.CreateSeparator());
 
             AddItem(menu, "重置 100% 缩放", "1", () => SetZoom(1.0));
+            AddItem(menu, "顺时针旋转 90°", "R", Rotate90Clockwise);
 
             var opacitySub = ThemedMenu.CreateItem($"透明度 ({Math.Round(_pinOpacity * 100):0}%)");
             foreach (int pct in new[] { 100, 80, 60, 40, 20 })
@@ -866,6 +986,8 @@ namespace Greenshot.Pin
                 opacitySub.Items.Add(opt);
             }
             menu.Items.Add(opacitySub);
+
+            menu.Items.Add(ThemedMenu.CreateCheckItem("显示窗口阴影", _showShadow, SetShadowVisible));
 
             var topItem = ThemedMenu.CreateCheckItem("置顶显示", Topmost, v =>
             {
@@ -877,7 +999,7 @@ namespace Greenshot.Pin
             var passItem = ThemedMenu.CreateCheckItem("鼠标穿透", _isClickThrough, v =>
             {
                 SetClickThrough(v);
-                CinemaOsdWindow.ShowMessage(v ? "已开启鼠标穿透 · Ctrl+Shift+T 恢复" : "已解除鼠标穿透");
+                CinemaOsdWindow.ShowMessage(v ? "已开启鼠标穿透 · Alt+F3 恢复" : "已解除鼠标穿透");
             });
             passItem.InputGestureText = "Ctrl+T";
             menu.Items.Add(passItem);

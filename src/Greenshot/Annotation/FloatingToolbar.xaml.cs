@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
 
 namespace Greenshot.Annotation
@@ -51,7 +52,8 @@ namespace Greenshot.Annotation
                 [AnnotationToolKind.Line] = BtnLine,
                 [AnnotationToolKind.Freehand] = BtnFreehand,
                 [AnnotationToolKind.Obfuscate] = BtnObfuscate,
-                [AnnotationToolKind.Text] = BtnText
+                [AnnotationToolKind.Text] = BtnText,
+                [AnnotationToolKind.StepNumber] = BtnStep
             };
 
             _swatchButtons = new[]
@@ -128,6 +130,34 @@ namespace Greenshot.Annotation
         }
 
         public bool IsPropertyBarVisible => PropertyCapsule.Visibility == Visibility.Visible;
+
+        /// <summary>
+        /// Smooth 120ms CubicEase reveal for the floating toolbar capsule (respects Windows reduced-motion setting).
+        /// </summary>
+        public void PlayRevealAnimation()
+        {
+            PlayEntranceAnimation(MainCapsuleContainer, _expandUpward ? 5.0 : -5.0, 125);
+        }
+
+        private static void PlayEntranceAnimation(UIElement target, double fromOffsetY, int durationMs)
+        {
+            if (target == null) return;
+            if (!SystemParameters.ClientAreaAnimation)
+            {
+                target.BeginAnimation(OpacityProperty, null);
+                target.Opacity = 1.0;
+                target.RenderTransform = Transform.Identity;
+                return;
+            }
+
+            var tt = new TranslateTransform(0, fromOffsetY);
+            target.RenderTransform = tt;
+            target.Opacity = 0.0;
+            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+            var dur = TimeSpan.FromMilliseconds(durationMs);
+            target.BeginAnimation(OpacityProperty, new DoubleAnimation(0.0, 1.0, dur) { EasingFunction = ease });
+            tt.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(fromOffsetY, 0.0, dur) { EasingFunction = ease });
+        }
 
         /// <summary>
         /// Samples the live screen bitmap behind the toolbar so the sibling backdrop layer renders genuine GPU frosted glass
@@ -266,6 +296,10 @@ namespace Greenshot.Annotation
             bool shouldShowProps = effectiveKind != AnnotationToolKind.Select;
             bool prevVisible = PropertyCapsule.Visibility == Visibility.Visible;
             PropertyCapsule.Visibility = shouldShowProps ? Visibility.Visible : Visibility.Collapsed;
+            if (shouldShowProps && !prevVisible)
+            {
+                PlayEntranceAnimation(PropertyCapsule, _expandUpward ? 4.0 : -4.0, 110);
+            }
 
             if (shouldShowProps && _canvas != null)
             {

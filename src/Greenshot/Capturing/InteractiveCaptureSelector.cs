@@ -249,7 +249,8 @@ namespace Greenshot.Capturing
                 Tool = captureWindow.UsedTool,
                 OverrideDestination = overrideDestination,
                 AnnotatedImage = captureWindow.AnnotatedBitmap,
-                Annotations = captureWindow.Annotations
+                Annotations = captureWindow.Annotations,
+                PreEncodedClipboardTask = captureWindow.PreEncodedClipboardTask
             };
         }
     }

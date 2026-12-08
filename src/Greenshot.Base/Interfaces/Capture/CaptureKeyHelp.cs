@@ -73,6 +73,10 @@ namespace Greenshot.Base.Interfaces.Capture
             foreach (var binding in active.OrderBy(binding => binding.Tool == null ? 1 : 0))
             {
                 string description = binding.Description;
+                if (string.IsNullOrWhiteSpace(description))
+                {
+                    continue;
+                }
                 var row = rows.FirstOrDefault(existing => existing.Description == description);
                 if (row == null)
                 {

@@ -47,17 +47,37 @@ namespace Greenshot.Base.Interfaces.Capture
         {
             _dpiScale = dpiScale <= 0 ? 1 : dpiScale;
             var palette = ThemeManager.Instance.CurrentPalette;
-            PanelBackground = Frozen(palette.CardBackground);
-            PanelBorder = Frozen(palette.CardBorder);
-            Foreground = Frozen(palette.TextPrimary);
-            MutedForeground = Frozen(palette.TextSecondary);
-            Accent = Frozen(palette.Accent);
-            AccentForeground = Frozen(palette.AccentForegroundBrush);
-            KeyCapBackground = Frozen(palette.ControlBackgroundBrush);
-            KeyCapBorder = Frozen(palette.BorderBrush);
+            if (palette.IsHighContrast)
+            {
+                PanelBackground = Frozen(palette.CardBackground);
+                PanelBorder = Frozen(palette.CardBorder);
+                Foreground = Frozen(palette.TextPrimary);
+                MutedForeground = Frozen(palette.TextSecondary);
+                Accent = Frozen(palette.Accent);
+                AccentForeground = Frozen(palette.AccentForegroundBrush);
+                KeyCapBackground = Frozen(palette.ControlBackgroundBrush);
+                KeyCapBorder = Frozen(palette.BorderBrush);
+            }
+            else
+            {
+                // LumeShot smoked-obsidian monochrome glass tokens (matches FloatingToolbar & CinemaOsdWindow)
+                PanelBackground = Frozen(new SolidColorBrush(Color.FromArgb(0xEB, 0x13, 0x14, 0x19)));
+                var specular = new LinearGradientBrush(
+                    Color.FromArgb(0x52, 0xFF, 0xFF, 0xFF),
+                    Color.FromArgb(0x18, 0xFF, 0xFF, 0xFF),
+                    new Point(0, 0),
+                    new Point(0, 1));
+                specular.Freeze();
+                PanelBorder = specular;
+                Foreground = Frozen(new SolidColorBrush(Color.FromArgb(0xF4, 0xFF, 0xFF, 0xFF)));
+                MutedForeground = Frozen(new SolidColorBrush(Color.FromArgb(0x9E, 0xFF, 0xFF, 0xFF)));
+                Accent = Frozen(new SolidColorBrush(Color.FromArgb(0xEE, 0xFF, 0xFF, 0xFF)));
+                AccentForeground = Frozen(new SolidColorBrush(Color.FromRgb(0x12, 0x13, 0x18)));
+                KeyCapBackground = Frozen(new SolidColorBrush(Color.FromArgb(0x1C, 0xFF, 0xFF, 0xFF)));
+                KeyCapBorder = Frozen(new SolidColorBrush(Color.FromArgb(0x36, 0xFF, 0xFF, 0xFF)));
+            }
 
-            // The UI font of Windows (Segoe UI), like the other Greenshot windows
-            FontFamily = SystemFonts.MessageFontFamily;
+            FontFamily = new FontFamily("Segoe UI Variable Text, Microsoft YaHei UI, Segoe UI");
             _typeface = new Typeface(FontFamily, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
             _boldTypeface = new Typeface(FontFamily, FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal);
             _panelBorder = Frozen(new Pen(PanelBorder, 1));
@@ -102,12 +122,12 @@ namespace Greenshot.Base.Interfaces.Capture
         /// <summary>
         /// Space between the border of a panel and its content, in pixels
         /// </summary>
-        public double PanelPadding => Math.Round(10 * _dpiScale);
+        public double PanelPadding => Math.Round(14 * _dpiScale);
 
         /// <summary>
         /// The radius of the corners of a panel, in pixels
         /// </summary>
-        public double PanelCornerRadius => Math.Round(6 * _dpiScale);
+        public double PanelCornerRadius => Math.Round(10 * _dpiScale);
 
         /// <summary>
         /// Scale a size in device independent units (as used in XAML) to pixels of the capture window
@@ -132,7 +152,12 @@ namespace Greenshot.Base.Interfaces.Capture
         /// </summary>
         public void DrawPanel(DrawingContext drawingContext, Rect bounds)
         {
-            // Half a pixel in, so the one pixel border is sharp
+            // Soft outer elevation halo (matches smoked-obsidian pill depth)
+            var shadowRect = new Rect(bounds.X - 1, bounds.Y + 2, bounds.Width + 2, bounds.Height + 2);
+            var shadowBrush = new SolidColorBrush(Color.FromArgb(0x40, 0x00, 0x00, 0x00));
+            shadowBrush.Freeze();
+            drawingContext.DrawRoundedRectangle(shadowBrush, null, shadowRect, PanelCornerRadius + 1, PanelCornerRadius + 1);
+            // Half a pixel in, so the one pixel specular border is sharp
             var rect = new Rect(bounds.X + 0.5, bounds.Y + 0.5, bounds.Width - 1, bounds.Height - 1);
             drawingContext.DrawRoundedRectangle(PanelBackground, _panelBorder, rect, PanelCornerRadius, PanelCornerRadius);
         }
@@ -189,7 +214,7 @@ namespace Greenshot.Base.Interfaces.Capture
         {
             var size = MeasureKeyCap(key);
             var rect = new Rect(topLeft.X + 0.5, topLeft.Y + 0.5, size.Width - 1, size.Height - 1);
-            double radius = Scale(4);
+            double radius = Scale(5);
             drawingContext.DrawRoundedRectangle(KeyCapBackground, _keyCapBorder, rect, radius, radius);
             var text = CreateText(key, 9, null, true);
             drawingContext.DrawText(text, new Point(topLeft.X + (size.Width - text.Width) / 2, topLeft.Y + (size.Height - text.Height) / 2));

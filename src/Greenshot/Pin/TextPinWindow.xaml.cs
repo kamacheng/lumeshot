@@ -83,11 +83,11 @@ namespace Greenshot.Pin
         private const int VkShift = 0x10;
         private const int VkControl = 0x11;
 
-        private readonly string _text;
-        private readonly string _displayText;
-        private readonly string _measureText;
+        private string _text;
+        private string _displayText;
+        private string _measureText;
         private readonly Typeface _noteTypeface;
-        private readonly double _baseNaturalLineWidth;
+        private double _baseNaturalLineWidth;
         private readonly bool _hasExplicitBounds;
         private readonly double _initialLeft;
         private readonly double _initialTop;
@@ -99,6 +99,7 @@ namespace Greenshot.Pin
         private double _overflowAtMinFontSize = double.MaxValue;
         private double _noteFontSize = DefaultFontSize;
         private bool _isClickThrough;
+        private bool _isEditingNote;
         private bool _suppressArchive;
 
         public TextPinWindow(string text)
@@ -221,6 +222,7 @@ namespace Greenshot.Pin
             MouseRightButtonUp += OnNoteMouseRightButtonUp;
             PreviewMouseWheel += OnNotePreviewMouseWheel;
             PreviewKeyDown += OnNotePreviewKeyDown;
+            Deactivated += (_, _) => { if (_isEditingNote) CommitInlineEdit(); };
 
             ThemeManager.Instance.PaletteChanged += OnExternalPaletteChanged;
             if (CoreConfig is INotifyPropertyChanged confNotify)
@@ -236,8 +238,14 @@ namespace Greenshot.Pin
         public void SetClickThrough(bool enabled)
         {
             if (_isClickThrough == enabled) return;
+            if (enabled && _isEditingNote)
+            {
+                CommitInlineEdit();
+            }
             _isClickThrough = enabled;
             PinManager.ApplyWindowClickThrough(this, enabled);
+            OuterFrame.BorderThickness = new Thickness(enabled ? 0 : 1);
+            ClickThroughRim.Visibility = enabled ? Visibility.Visible : Visibility.Collapsed;
             _glassBackdrop?.SyncBoundsAndZOrder(forceShow: Visibility == Visibility.Visible);
         }
 
@@ -337,7 +345,87 @@ namespace Greenshot.Pin
             }
 
             _glassBackdrop?.SyncBoundsAndZOrder(forceShow: true);
+            PlayEntranceReveal();
             Activate();
+        }
+
+        private void PlayEntranceReveal()
+        {
+            if (!SystemParameters.ClientAreaAnimation)
+            {
+                return;
+            }
+
+            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+            var dur = TimeSpan.FromMilliseconds(130);
+            NoteScale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.96, 1.0, dur) { EasingFunction = ease });
+            NoteScale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.96, 1.0, dur) { EasingFunction = ease });
+            OuterFrame.BeginAnimation(OpacityProperty, new DoubleAnimation(0.0, 1.0, dur) { EasingFunction = ease });
+        }
+
+        internal void BeginInlineEdit()
+        {
+            if (_isEditingNote) return;
+            if (_isClickThrough)
+            {
+                SetClickThrough(false);
+            }
+
+            _isEditingNote = true;
+            NoteEditorBox.FontSize = _noteFontSize;
+            NoteEditorBox.Text = _text;
+            TextScroller.Visibility = Visibility.Collapsed;
+            NoteEditorBox.Visibility = Visibility.Visible;
+            HoverActions.BeginAnimation(OpacityProperty, null);
+            HoverActions.Opacity = 0.0;
+            HoverActions.Visibility = Visibility.Collapsed;
+
+            _ = Dispatcher.BeginInvoke(new Action(() =>
+            {
+                NoteEditorBox.Focus();
+                NoteEditorBox.CaretIndex = NoteEditorBox.Text.Length;
+            }), System.Windows.Threading.DispatcherPriority.Input);
+        }
+
+        internal void CommitInlineEdit()
+        {
+            if (!_isEditingNote) return;
+            _isEditingNote = false;
+
+            string updated = (NoteEditorBox.Text ?? string.Empty).TrimEnd('\r', '\n');
+            NoteEditorBox.Visibility = Visibility.Collapsed;
+            TextScroller.Visibility = Visibility.Visible;
+            HoverActions.Visibility = Visibility.Visible;
+            HoverActions.Opacity = 0.0;
+
+            if (!string.Equals(updated, _text, StringComparison.Ordinal))
+            {
+                _text = updated;
+                _displayText = BuildDisplayText(_text);
+                _measureText = BuildMeasureText(_displayText);
+                _baseNaturalLineWidth = ComputeBaseNaturalWidth(_measureText, _noteTypeface);
+                _overflowAtMinFontSize = double.MaxValue;
+                NoteTextBlock.Text = _displayText;
+                FitCardToContent(preserveCenter: true);
+                CinemaOsdWindow.ShowMessage("便签内容已更新", 1000);
+            }
+        }
+
+        private void NoteEditorBox_PreviewKeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key == Key.Escape || (e.Key == Key.Enter && (Keyboard.Modifiers & ModifierKeys.Control) != 0))
+            {
+                CommitInlineEdit();
+                e.Handled = true;
+            }
+        }
+
+        private void NoteEditorBox_LostKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e)
+        {
+            if (_isEditingNote)
+            {
+                CommitInlineEdit();
+            }
         }
 
         private void OnClosed(object sender, EventArgs e)
@@ -523,12 +611,21 @@ namespace Greenshot.Pin
 
         private void FadeHoverActions(double toOpacity)
         {
+            if (_isEditingNote && toOpacity > 0)
+            {
+                return;
+            }
             var anim = new DoubleAnimation(toOpacity, TimeSpan.FromMilliseconds(140));
             HoverActions.BeginAnimation(OpacityProperty, anim);
         }
 
         private void OnNoteMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
         {
+            if (_isEditingNote)
+            {
+                return;
+            }
+
             // Never hijack scrollbar thumb dragging or hover action buttons with DragMove()
             if (IsInteractiveChild(e.OriginalSource as DependencyObject))
             {
@@ -538,7 +635,7 @@ namespace Greenshot.Pin
             if (e.ClickCount == 2)
             {
                 e.Handled = true;
-                Close();
+                BeginInlineEdit();
                 return;
             }
 
@@ -566,12 +663,21 @@ namespace Greenshot.Pin
 
         private void OnNoteMouseRightButtonUp(object sender, MouseButtonEventArgs e)
         {
+            if (_isEditingNote)
+            {
+                return;
+            }
             e.Handled = true;
             ShowContextMenu();
         }
 
         private void OnNotePreviewMouseWheel(object sender, MouseWheelEventArgs e)
         {
+            if (_isEditingNote)
+            {
+                return;
+            }
+
             // Shift+Wheel scrolls long notes cleanly; bare Wheel scales font size freely up & down.
             // Text notes keep full frosted-glass legibility synced with Settings FrostStrength (no opacity fade).
             bool ctrlDown = (GetAsyncKeyState(VkControl) & 0x8000) != 0 || (Keyboard.Modifiers & ModifierKeys.Control) != 0;
@@ -607,6 +713,11 @@ namespace Greenshot.Pin
 
         private void OnNotePreviewKeyDown(object sender, KeyEventArgs e)
         {
+            if (_isEditingNote)
+            {
+                return;
+            }
+
             var mods = Keyboard.Modifiers;
             if ((mods & ModifierKeys.Control) != 0)
             {
@@ -625,7 +736,7 @@ namespace Greenshot.Pin
                 if (e.Key == Key.T && (mods & ModifierKeys.Shift) == 0)
                 {
                     SetClickThrough(!_isClickThrough);
-                    CinemaOsdWindow.ShowMessage(_isClickThrough ? "已开启鼠标穿透 · Ctrl+Shift+T 恢复" : "已解除鼠标穿透");
+                    CinemaOsdWindow.ShowMessage(_isClickThrough ? "已开启鼠标穿透 · Alt+F3 恢复" : "已解除鼠标穿透");
                     e.Handled = true;
                     return;
                 }
@@ -672,6 +783,7 @@ namespace Greenshot.Pin
         {
             var menu = ThemedMenu.CreateContextMenu();
             AddItem(menu, "复制文本", "Ctrl+C", CopyTextToClipboard);
+            AddItem(menu, "编辑文本", "双击", BeginInlineEdit);
             AddItem(menu, "重置默认字号", "1", () => SetFontSize(DefaultFontSize));
 
             menu.Items.Add(ThemedMenu.CreateSeparator());
@@ -684,7 +796,7 @@ namespace Greenshot.Pin
             var passItem = ThemedMenu.CreateCheckItem("鼠标穿透", _isClickThrough, v =>
             {
                 SetClickThrough(v);
-                CinemaOsdWindow.ShowMessage(v ? "已开启鼠标穿透 · Ctrl+Shift+T 恢复" : "已解除鼠标穿透");
+                CinemaOsdWindow.ShowMessage(v ? "已开启鼠标穿透 · Alt+F3 恢复" : "已解除鼠标穿透");
             });
             passItem.InputGestureText = "Ctrl+T";
             menu.Items.Add(passItem);

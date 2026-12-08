@@ -151,13 +151,13 @@ namespace Greenshot.Shell
         private ContextMenu Build()
         {
             var conf = CoreConfig;
-            var menu = ThemedMenu.CreateContextMenu(followTaskbar: true);
+            var menu = ThemedMenu.CreateContextMenu();
             var triggerManager = SimpleServiceProvider.Current.GetInstance<ITriggerManager>(isOptional: true) as TriggerManager ?? TriggerManager.Instance;
 
             // Core LumeShot capture & pin actions with crisp monochrome vector glyphs (Plain Frame aesthetic)
             AddRecipeMenuItem(menu, triggerManager, RecipeManager.RecipeIdRegion, "区域 / 窗口截图", conf.RegionHotkey,
                 "M 2,5 V 2 H 5 M 11,2 H 14 V 5 M 14,11 V 14 H 11 M 5,14 H 2 V 11 M 5,8 H 11 M 8,5 V 11");
-            AddRecipeMenuItem(menu, triggerManager, RecipeManager.RecipeIdFullScreen, "无打扰直截当前屏（HDR/游戏）", conf.FullscreenHotkey,
+            AddRecipeMenuItem(menu, triggerManager, RecipeManager.RecipeIdFullScreen, "直截当前屏", conf.FullscreenHotkey,
                 "M 2,3.5 H 14 V 11.5 H 2 Z M 5.5,14 H 10.5 M 8,11.5 V 14");
             AddRecipeMenuItem(menu, triggerManager, RecipeManager.RecipeIdLastRegion, "重新截取上次区域", conf.LastregionHotkey,
                 "M 3,8 A 5,5 0 1 1 5.2,12.2 M 3,4.2 V 8 H 6.8",
@@ -187,7 +187,7 @@ namespace Greenshot.Shell
                         var passItem = AddVectorItem(menu, "解除全部鼠标穿透",
                             "M 3,3 L 13,13 M 4,8 H 12",
                             PinManager.ToggleClickThroughAll);
-                        passItem.InputGestureText = "Ctrl+Shift+T";
+                        passItem.InputGestureText = "Alt+F3";
                     }
 
                     AddVectorItem(menu, "关闭全部贴图",
@@ -209,20 +209,6 @@ namespace Greenshot.Shell
             AddVectorItem(menu, "设置与快捷键...",
                 "M 8,5.4 A 2.6,2.6 0 1 0 8,10.6 A 2.6,2.6 0 1 0 8,5.4 M 8,2 V 3.6 M 8,12.4 V 14 M 2,8 H 3.6 M 12.4,8 H 14 M 3.8,3.8 L 4.9,4.9 M 11.1,11.1 L 12.2,12.2 M 12.2,3.8 L 11.1,4.9 M 4.9,11.1 L 3.8,12.2",
                 () => _shell.ShowSetting());
-            AddVectorItem(menu, "打开便携配置目录",
-                "M 2,4.5 C 2,3.7 2.7,3 3.5,3 H 6.5 L 8,4.5 H 12.5 C 13.3,4.5 14,5.2 14,6 V 11.5 C 14,12.3 13.3,13 12.5,13 H 3.5 C 2.7,13 2,12.3 2,11.5 Z",
-                () =>
-                {
-                    try
-                    {
-                        var dir = IniConfigRegistry.Get()?.OverrideDirectory ?? AppContext.BaseDirectory;
-                        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"\"{dir}\"") { UseShellExecute = true });
-                    }
-                    catch (Exception ex)
-                    {
-                        Log.Warn("Couldn't open config folder", ex);
-                    }
-                });
             menu.Items.Add(ThemedMenu.CreateSeparator());
 
             AddVectorItem(menu, "退出 LumeShot",

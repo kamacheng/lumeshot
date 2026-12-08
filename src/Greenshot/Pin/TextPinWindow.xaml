@@ -72,13 +72,27 @@
 
     <!-- Keep Window.Opacity = 1.0 and HitLayer at alpha=2 so Win32 hit-testing NEVER passes through at low opacity (10%-50%)! -->
     <Border x:Name="HitLayer" CornerRadius="8" Background="#02000000">
-        <!-- Faded border + content container controlled by _pinOpacity -->
+        <!-- Faded border + content container -->
         <Border x:Name="OuterFrame"
                 CornerRadius="8"
                 BorderThickness="1"
-                Background="Transparent">
+                Background="Transparent"
+                RenderTransformOrigin="0.5,0.5">
+            <Border.RenderTransform>
+                <ScaleTransform x:Name="NoteScale" ScaleX="1" ScaleY="1" />
+            </Border.RenderTransform>
             <Grid>
-                <!-- Main text body -->
+                <!-- Distinct 1px dashed silver rim when Mouse Click-Through is active -->
+                <Rectangle x:Name="ClickThroughRim"
+                           RadiusX="8"
+                           RadiusY="8"
+                           Stroke="#8EFFFFFF"
+                           StrokeThickness="1"
+                           StrokeDashArray="4,3"
+                           Visibility="Collapsed"
+                           IsHitTestVisible="False" />
+
+                <!-- Main text body (double-click to edit inline) -->
                 <ScrollViewer x:Name="TextScroller"
                               Margin="16,14,14,14"
                               VerticalScrollBarVisibility="Auto"
@@ -91,6 +105,27 @@
                                LineHeight="22"
                                Foreground="#F4FFFFFF" />
                 </ScrollViewer>
+
+                <!-- Frameless inline sticky-note editor (shown on double-click / context menu) -->
+                <TextBox x:Name="NoteEditorBox"
+                         Visibility="Collapsed"
+                         Margin="13,12,13,12"
+                         Padding="2,1"
+                         AcceptsReturn="True"
+                         TextWrapping="Wrap"
+                         VerticalScrollBarVisibility="Auto"
+                         HorizontalScrollBarVisibility="Disabled"
+                         Background="Transparent"
+                         BorderThickness="0"
+                         FontFamily="Segoe UI Variable Text, Microsoft YaHei UI, Consolas, Segoe UI"
+                         FontSize="14"
+                         Foreground="#F6FFFFFF"
+                         CaretBrush="#FFFFFFFF"
+                         SelectionBrush="#48FFFFFF"
+                         SelectionOpacity="0.65"
+                         InputMethod.IsInputMethodEnabled="True"
+                         PreviewKeyDown="NoteEditorBox_PreviewKeyDown"
+                         LostKeyboardFocus="NoteEditorBox_LostKeyboardFocus" />
 
                 <!-- Minimal hover-only monochrome actions (Copy & Close) -->
                 <Border x:Name="HoverActions"
@@ -114,7 +149,7 @@
                         <Button x:Name="BtnCloseNote"
                                 Style="{StaticResource NoteMiniButtonStyle}"
                                 Margin="2,0,0,0"
-                                ToolTip="关闭贴图 (Esc / 双击)"
+                                ToolTip="关闭便签 (Esc)"
                                 Click="OnCloseClick">
                             <Path x:Name="CloseIconPath"
                                   Data="M4.5,4.5 L10.5,10.5 M10.5,4.5 L4.5,10.5"

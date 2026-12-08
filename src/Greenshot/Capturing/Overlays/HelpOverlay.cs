@@ -48,7 +48,7 @@ namespace Greenshot.Capturing.Overlays
         public override void Attach(ICaptureToolHost host)
         {
             base.Attach(host);
-            host.RegisterKey(this, Key.F1, ModifierKeys.None, () => Texts.Core.CaptureKeyHelp, Toggle);
+            host.RegisterKey(this, Key.K, ModifierKeys.None, () => Texts.Core.CaptureKeyHelp, Toggle);
             if (Conf.CaptureHelpVisible)
             {
                 _visible = true;

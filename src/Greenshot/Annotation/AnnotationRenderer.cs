@@ -29,6 +29,12 @@ namespace Greenshot.Annotation
             FontWeights.SemiBold,
             FontStretches.Normal);
 
+        private static readonly Typeface StepBadgeTypeface = new Typeface(
+            new System.Windows.Media.FontFamily("Segoe UI Variable Text, Segoe UI"),
+            FontStyles.Normal,
+            FontWeights.Bold,
+            FontStretches.Normal);
+
         private static readonly Pen SelectionDashPen;
         private static readonly Pen HandleStrokePen;
 
@@ -158,7 +164,38 @@ namespace Greenshot.Annotation
                 case AnnotationToolKind.Text:
                     DrawText(dc, item);
                     break;
+                case AnnotationToolKind.StepNumber:
+                    DrawStepNumber(dc, item);
+                    break;
             }
+        }
+
+        private static void DrawStepNumber(DrawingContext dc, AnnotationItem item)
+        {
+            double r = item.GetStepBadgeRadius();
+            Point center = item.Start;
+
+            // Soft elevation shadow
+            var shadowBrush = new SolidColorBrush(Color.FromArgb(0x46, 0x00, 0x00, 0x00));
+            shadowBrush.Freeze();
+            dc.DrawEllipse(shadowBrush, null, new Point(center.X, center.Y + 1.5), r + 0.8, r + 0.8);
+
+            // Crisp filled circle with optical contrast halo
+            var fill = new SolidColorBrush(item.StrokeColor);
+            fill.Freeze();
+            bool isLightFill = Luminance(item.StrokeColor) > 0.62;
+            var rimBrush = new SolidColorBrush(isLightFill ? Color.FromArgb(0xCC, 0x16, 0x18, 0x1E) : Color.FromArgb(0xF0, 0xFF, 0xFF, 0xFF));
+            rimBrush.Freeze();
+            var rimPen = new Pen(rimBrush, 1.8);
+            rimPen.Freeze();
+            dc.DrawEllipse(fill, rimPen, center, r, r);
+
+            string numText = Math.Max(1, item.StepNumber).ToString(CultureInfo.InvariantCulture);
+            double fontSize = numText.Length >= 2 ? r * 0.96 : r * 1.18;
+            var fg = new SolidColorBrush(isLightFill ? Color.FromRgb(0x14, 0x14, 0x18) : Colors.White);
+            fg.Freeze();
+            var ft = new FormattedText(numText, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, StepBadgeTypeface, fontSize, fg, 1.0);
+            dc.DrawText(ft, new Point(center.X - ft.Width / 2.0, center.Y - ft.Height / 2.0));
         }
 
         private static Pen CreateStrokePen(Color color, double thickness)
@@ -509,6 +546,13 @@ namespace Greenshot.Annotation
             {
                 dc.DrawEllipse(Brushes.White, HandleStrokePen, item.Start, r, r);
                 dc.DrawEllipse(Brushes.White, HandleStrokePen, item.End, r, r);
+                return;
+            }
+
+            if (item.Kind == AnnotationToolKind.StepNumber)
+            {
+                double sr = item.GetStepBadgeRadius() + 4.0;
+                dc.DrawEllipse(null, SelectionDashPen, item.Start, sr, sr);
                 return;
             }
 

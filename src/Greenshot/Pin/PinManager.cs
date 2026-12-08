@@ -52,7 +52,7 @@ namespace Greenshot.Pin
     /// <summary>
     /// Coordinates all LumeShot pinned windows (ImagePinWindow + frosted-glass TextPinWindow):
     /// smart F3 clipboard/capture dispatch, in-memory restore stack (Ctrl+Shift+F3),
-    /// global hide/show (Shift+F3), and click-through toggle (Ctrl+Shift+T).
+    /// global hide/show (Shift+F3), and dynamic click-through toggle (Alt+F3, active only while pins exist).
     /// </summary>
     public static class PinManager
     {
@@ -102,7 +102,24 @@ namespace Greenshot.Pin
             var ui = UiDispatcher.Current;
             _hideHotkeyId = RegisterGlobalHotkey("Shift + F3", "Hide/Show Pins", () => ui.InvokeAsync(ToggleHideShowAll).FireAndLog("Toggle hide/show pins", Log));
             _restoreHotkeyId = RegisterGlobalHotkey("Ctrl + Shift + F3", "Restore Closed Pin", () => ui.InvokeAsync(RestoreLastClosed).FireAndLog("Restore closed pin", Log));
-            _clickThroughHotkeyId = RegisterGlobalHotkey("Ctrl + Shift + T", "Toggle Click-Through Pins", () => ui.InvokeAsync(ToggleClickThroughAll).FireAndLog("Toggle click-through pins", Log));
+            // Alt+F3 click-through hotkey is registered dynamically only while at least one pin is active (zero global conflict when idle)
+            SyncClickThroughHotkey();
+        }
+
+        private static void SyncClickThroughHotkey()
+        {
+            if (!_initialized) return;
+
+            if (ActivePins.Count > 0 && _clickThroughHotkeyId < 0)
+            {
+                var ui = UiDispatcher.Current;
+                _clickThroughHotkeyId = RegisterGlobalHotkey("Alt + F3", "Toggle Click-Through Pins", () => ui.InvokeAsync(ToggleClickThroughAll).FireAndLog("Toggle click-through pins", Log));
+            }
+            else if (ActivePins.Count == 0 && _clickThroughHotkeyId >= 0)
+            {
+                HotkeyManager.UnregisterHotKey(_clickThroughHotkeyId);
+                _clickThroughHotkeyId = -1;
+            }
         }
 
         private static int RegisterGlobalHotkey(string sequenceText, string label, Action callback)
@@ -136,6 +153,7 @@ namespace Greenshot.Pin
             {
                 ActivePins.Add(pin);
             }
+            SyncClickThroughHotkey();
             // Creating a new pin while pins were hidden restores visibility cleanly
             if (_allHidden)
             {
@@ -154,6 +172,7 @@ namespace Greenshot.Pin
             {
                 _allHidden = false;
             }
+            SyncClickThroughHotkey();
         }
 
         internal static void ArchiveClosed(ClosedPinRecord record)
@@ -366,7 +385,7 @@ namespace Greenshot.Pin
 
             CinemaOsdWindow.ShowMessage(disableAll
                 ? "已解除全部贴图鼠标穿透"
-                : "已开启全部贴图鼠标穿透 · Ctrl+Shift+T 恢复");
+                : "已开启全部贴图鼠标穿透 · Alt+F3 恢复");
         }
 
         public static void NotifyAppearanceChanged()

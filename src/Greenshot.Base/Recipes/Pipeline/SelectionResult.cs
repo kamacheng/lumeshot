@@ -19,8 +19,10 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+using System.Threading.Tasks;
 using Dapplo.Windows.Common.Structs;
 using Dapplo.Windows.Desktop;
+using Greenshot.Base.Core;
 using Greenshot.Base.Interfaces;
 using Greenshot.Base.Interfaces.Capture;
 
@@ -54,5 +56,10 @@ namespace Greenshot.Base.Recipes.Pipeline
         /// Live vector annotations list (List&lt;AnnotationItem&gt;) carried to PinWindow for secondary editing.
         /// </summary>
         public object Annotations { get; set; }
+
+        /// <summary>
+        /// Optional background task encoding PNG+DIB clipboard formats in parallel while the capture overlay closes.
+        /// </summary>
+        public Task<ClipboardHelper.ClipboardContent> PreEncodedClipboardTask { get; set; }
     }
 }

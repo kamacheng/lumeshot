@@ -276,10 +276,18 @@ namespace Greenshot.Shell
                 RestartManagerHelper.RestoreState();
             }
             // LumeShot: no Greenshot welcome wizard, no OCR prompt, no upstream update checks.
-            // On direct manual launch (not --autostart / --restore / CLI), open the Settings panel so double-click gives immediate UI feedback.
+            // On direct manual launch (not --autostart / --restore / CLI), open the Settings panel + show a ready micro-pill OSD.
             if (!options.Autostart && !options.Restore && startupCommand == null)
             {
-                UiDispatcher.InvokeAsync(() => ShowSetting()).FireAndLog("Open LumeShot panel on manual launch", Log);
+                UiDispatcher.InvokeAsync(() =>
+                {
+                    ShowSetting();
+                    string regKey = HotkeyManager.GetLocalizedHotkeyStringFromString(_conf.RegionHotkey);
+                    string pinKey = HotkeyManager.GetLocalizedHotkeyStringFromString(_conf.ClipboardHotkey);
+                    if (string.IsNullOrWhiteSpace(regKey)) regKey = "F1";
+                    if (string.IsNullOrWhiteSpace(pinKey)) pinKey = "F3";
+                    CinemaOsdWindow.ShowMessage($"LumeShot 已就绪 · {regKey} 截图 / {pinKey} 贴图", 2600);
+                }).FireAndLog("Open LumeShot panel on manual launch", Log);
             }
 
             if (startupCommand != null)

@@ -170,11 +170,6 @@ namespace Greenshot.Capturing.Tools
         /// </summary>
         protected virtual void AcceptSelection(NativeRect rect)
         {
-            // The fixed size capture offers the sizes and places of the last region captures
-            if (Mode == CaptureMode.Region)
-            {
-                FixedSizeCaptureTool.RememberArea(rect.Offset(Host.ScreenBounds.X, Host.ScreenBounds.Y), Host.Windows);
-            }
             Host.Accept(rect);
         }
     }

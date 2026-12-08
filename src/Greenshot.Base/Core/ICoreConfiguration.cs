@@ -104,7 +104,7 @@ namespace Greenshot.Base.Core
         List<ClipboardFormat> ClipboardFormats { get; set; }
 
         [Description("zlib compression level (1-9) for the PNG on the clipboard, it's made on every copy, so a lower level copies faster.")]
-        [DefaultValue(8)]
+        [DefaultValue(3)]
         [Range(1, 9, ErrorMessage = "Clipboard PNG compression level must be between 1 and 9.")]
         int ClipboardPngCompressionLevel { get; set; }
 

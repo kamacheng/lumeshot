@@ -38,6 +38,7 @@ namespace Greenshot.Recipes.Triggers
 
         private int _registrationId = -1;
         public string HotkeyString { get; set; }
+        public bool IsRegistrationFailed { get; private set; }
 
         /// <inheritdoc />
         protected override System.Collections.Generic.IEnumerable<object> DefinitionValues => new object[] { HotkeyString };
@@ -99,16 +100,19 @@ namespace Greenshot.Recipes.Triggers
 
             if (_registrationId >= 0)
             {
+                IsRegistrationFailed = false;
                 Log.DebugFormat("Registered hotkey '{0}' for trigger '{1}' (ID {2})", HotkeyString, Name, _registrationId);
             }
             else
             {
+                IsRegistrationFailed = true;
                 Log.WarnFormat("Failed to register hotkey '{0}' for trigger '{1}'", HotkeyString, Name);
             }
         }
 
         public override void Stop()
         {
+            IsRegistrationFailed = false;
             if (_registrationId >= 0)
             {
                 HotkeyManager.UnregisterHotKey(_registrationId);

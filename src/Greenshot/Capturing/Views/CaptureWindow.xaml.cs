@@ -115,8 +115,8 @@ namespace Greenshot.Capturing.Views
         private WriteableBitmap _livePixels;
         private System.Drawing.Bitmap _livePixelsCopy;
         private DispatcherTimer _livePixelsTimer;
-        // The preview of the selection, told about every change of the selection (also those from keys, without a mouse move)
-        private SelectionPreviewOverlay _selectionPreview;
+        // Selection preview overlay removed in LumeShot slim-down
+        private readonly SelectionPreviewOverlay _selectionPreview = null;
         // What the zoomer shows in its place: the magnifier (square) or the preview, which was drawn for this area and size
         private NativeSize _zoomerSlotSize = NativeSize.Empty;
         private NativeRect _zoomerPreviewArea = NativeRect.Empty;
@@ -715,7 +715,9 @@ namespace Greenshot.Capturing.Views
         /// </summary>
         private void Finish(bool selected)
         {
-            if (_keyInHandling != Key.None && !_closed)
+            // Only wait for KeyUp on cancellation (e.g. Esc so fullscreen browser doesn't receive stray Esc KeyUp);
+            // when confirming a capture (Enter / Ctrl+C / Ctrl+S / F3), close immediately with zero release latency.
+            if (!selected && _keyInHandling != Key.None && !_closed)
             {
                 _finishKey = _keyInHandling;
                 _finishSelected = selected;
@@ -768,9 +770,25 @@ namespace Greenshot.Capturing.Views
         /// with the next frame, so closing it leaves nothing large behind. To the eye it's the same as closing: the overlay is gone.
         /// </summary>
         /// <param name="close">Closes the window, runs after two frames (about 15 ms), or after 250 ms if WPF doesn't render</param>
+        private bool IsHardwareAccelerated()
+        {
+            if ((RenderCapability.Tier >> 16) < 1)
+            {
+                return false;
+            }
+            if (RenderOptions.ProcessRenderMode == RenderMode.SoftwareOnly)
+            {
+                return false;
+            }
+            var source = PresentationSource.FromVisual(this) as HwndSource;
+            return source?.CompositionTarget?.RenderMode != RenderMode.SoftwareOnly;
+        }
+
         private void CloseWithSmallSurfaces(Action close)
         {
-            if (!IsVisible || _closed)
+            // Only needed in WPF software rendering to release large multi-monitor DIB back buffers;
+            // on hardware-accelerated DirectX GPUs, shrinking to 1x1 + waiting 2 frames adds 210-390ms dead latency.
+            if (!IsVisible || _closed || IsHardwareAccelerated())
             {
                 close();
                 return;
@@ -839,9 +857,6 @@ namespace Greenshot.Capturing.Views
         private IList<ICaptureTool> CreateTools()
         {
             var tools = new List<ICaptureTool> { _regionTool, _windowTool };
-            // The text of the selection is recognized on the capture of the screen, on the live screen T freezes it first (see SwitchTool)
-            tools.Add(new TextCaptureTool());
-            tools.Add(new FixedSizeCaptureTool());
             foreach (var provider in SimpleServiceProvider.Current.GetAllInstances<ICaptureToolProvider>())
             {
                 try
@@ -888,14 +903,24 @@ namespace Greenshot.Capturing.Views
             RegisterKey(this, Key.Space, ModifierKeys.None, () => Texts.Core.CaptureKeyRegionWindow,
                 // Region to window, every other tool back to region
                 () => SwitchTool(_activeTool == _regionTool ? _windowTool : _regionTool));
+            foreach (var (key, dx, dy) in new[] { (Key.W, 0, -1), (Key.A, -1, 0), (Key.S, 0, 1), (Key.D, 1, 0) })
+            {
+                RegisterPixelKey(key, ModifierKeys.None, () => string.Empty, () => MoveCursor(dx, dy));
+            }
+            foreach (var (key, dx, dy) in new[] { (Key.W, 0, -10), (Key.A, -10, 0), (Key.S, 0, 10), (Key.D, 10, 0) })
+            {
+                RegisterPixelKey(key, ModifierKeys.Shift, () => string.Empty, () => MoveCursor(dx, dy));
+            }
             foreach (var (key, dx, dy) in new[] { (Key.Up, 0, -1), (Key.Down, 0, 1), (Key.Left, -1, 0), (Key.Right, 1, 0) })
             {
-                RegisterPixelKey(key, ModifierKeys.None, () => Texts.Core.CaptureKeyMove, () => MoveCursor(dx, dy));
+                RegisterPixelKey(key, ModifierKeys.None, () => string.Empty, () => MoveCursor(dx, dy));
             }
             foreach (var (key, dx, dy) in new[] { (Key.Up, 0, -10), (Key.Down, 0, 10), (Key.Left, -10, 0), (Key.Right, 10, 0) })
             {
-                RegisterPixelKey(key, ModifierKeys.Control, () => Texts.Core.CaptureKeyMoveFast, () => MoveCursor(dx, dy));
+                RegisterPixelKey(key, ModifierKeys.Shift, () => string.Empty, () => MoveCursor(dx, dy));
             }
+            RegisterKey(this, Key.R, ModifierKeys.None, () => "恢复历史选区（连按切换最近 10 次）", () => CycleRecentCaptureRegion());
+            RegisterPixelKey(Key.C, ModifierKeys.None, () => "复制当前像素色值（单按 Shift 切换）", CopyCurrentColorAndClose);
             // Fixing the direction is for dragging a rectangle (the region and the text tool), not for an area which follows the cursor
             foreach (var key in new[] { Key.LeftShift, Key.RightShift })
             {
@@ -908,11 +933,6 @@ namespace Greenshot.Capturing.Views
                     }
                 }, tool => tool is RegionCaptureTool));
             }
-            RegisterKey(this, Key.M, ModifierKeys.None, () => Texts.Core.CaptureKeyMouseCursor, () =>
-            {
-                _capture.CursorVisible = !_capture.CursorVisible;
-                ShowCapturedCursor();
-            });
             RegisterPixelKey(Key.Z, ModifierKeys.None, () => Texts.Core.CaptureKeyZoomer, () =>
             {
                 Conf.ZoomerEnabled = !Conf.ZoomerEnabled;
@@ -927,6 +947,9 @@ namespace Greenshot.Capturing.Views
 
         private void MoveCursor(int dx, int dy)
         {
+            // Moving cursor via Shift+WASD / Shift+Arrow must not lock axis or toggle color format on Shift release
+            _fixMode = FixMode.None;
+            _shiftPressedIdle = false;
             var cursor = System.Windows.Forms.Cursor.Position;
             System.Windows.Forms.Cursor.Position = new System.Drawing.Point(cursor.X + dx, cursor.Y + dy);
             if (!_closed)
@@ -976,10 +999,6 @@ namespace Greenshot.Capturing.Views
             }
 
             Add(new HelpOverlay());
-            Add(new InfoOverlay());
-            // P can put the preview in the place of the zoomer, which belongs to the window
-            _selectionPreview = new SelectionPreviewOverlay(_screenImage, () => _zoomerShown, UpdateZoomer);
-            Add(_selectionPreview);
             foreach (var provider in SimpleServiceProvider.Current.GetAllInstances<ICaptureOverlayProvider>())
             {
                 try
@@ -1293,6 +1312,8 @@ namespace Greenshot.Capturing.Views
         /// A window over monitors with different DPIs gets WM_DPICHANGED when it is moved, WPF would resize and rescale it.
         /// The window keeps the DPI it was created with, the transform of Root matches that.
         /// </summary>
+        private const int WM_SYSCOMMAND = 0x0112;
+        private const int SC_KEYMENU = 0xF100;
         private const int WM_IME_STARTCOMPOSITION = 0x010D;
         private const int WM_IME_COMPOSITION = 0x010F;
         private const int WM_IME_SETCONTEXT = 0x0281;
@@ -1358,6 +1379,12 @@ namespace Greenshot.Capturing.Views
         private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
         {
             if (msg == WM_DPICHANGED)
+            {
+                handled = true;
+                return IntPtr.Zero;
+            }
+            // Prevent bare Alt from entering Win32's invisible system menu modal loop (which freezes WM_MOUSEMOVE / crosshair tracking)
+            if (msg == WM_SYSCOMMAND && ((wParam.ToInt64() & 0xFFF0) == SC_KEYMENU))
             {
                 handled = true;
                 return IntPtr.Zero;
@@ -1599,7 +1626,13 @@ namespace Greenshot.Capturing.Views
         private void OnKeyUp(object sender, KeyEventArgs e)
         {
             // With Alt the key is reported as Key.System
-            HandleKeyUp(e.Key == Key.System ? e.SystemKey : e.Key);
+            var key = e.Key == Key.System ? e.SystemKey : e.Key;
+            HandleKeyUp(key);
+            if (key is Key.LeftAlt or Key.RightAlt)
+            {
+                // Swallow bare Alt release so WPF doesn't enter keyboard menu mode
+                e.Handled = true;
+            }
         }
 
         private void HandleKeyUp(Key key)
@@ -1623,6 +1656,11 @@ namespace Greenshot.Capturing.Views
                 : (e.Key == Key.ImeProcessed && (!_isEditingSelection || !AnnotationHost.IsEditingText)
                     ? e.ImeProcessedKey
                     : e.Key);
+            if (key is Key.LeftAlt or Key.RightAlt)
+            {
+                e.Handled = true;
+                return;
+            }
             e.Handled = HandleKeyDown(key, Keyboard.Modifiers);
         }
 
@@ -1650,19 +1688,6 @@ namespace Greenshot.Capturing.Views
             {
                 OnLumeShotShiftKeyDown();
             }
-            if (key == Key.C && modifiers == ModifierKeys.None && _activeTool?.ShowsZoomer == true)
-            {
-                _keyInHandling = key;
-                try
-                {
-                    CopyCurrentColorAndClose();
-                }
-                finally
-                {
-                    _keyInHandling = Key.None;
-                }
-                return true;
-            }
             var binding = _keys.Find(key, modifiers, _activeTool);
             if (binding == null)
             {
@@ -1688,12 +1713,12 @@ namespace Greenshot.Capturing.Views
         {
             dx = 0;
             dy = 0;
-            if ((modifiers & ModifierKeys.Alt) != 0)
+            if ((modifiers & (ModifierKeys.Alt | ModifierKeys.Control)) != 0)
             {
                 return false;
             }
 
-            int step = (modifiers & ModifierKeys.Control) != 0 ? 10 : 1;
+            int step = (modifiers & ModifierKeys.Shift) != 0 ? 10 : 1;
             switch (key)
             {
                 case Key.W: dy = -step; return true;

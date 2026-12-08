@@ -710,48 +710,56 @@
                                    Foreground="{StaticResource PfTextHint}"
                                    Margin="0,10,0,0"/>
 
-                        <TextBlock Text="常用操作" Style="{StaticResource PfSectionHeaderStyle}" Margin="0,18,0,8"/>
+                        <TextBlock Text="常用操作" Style="{StaticResource PfSectionHeaderStyle}" Margin="0,14,0,6"/>
 
-                        <Grid Margin="0,2">
+                        <Grid Margin="0,0">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="16"/>
+                                <ColumnDefinition Width="14"/>
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
                             <StackPanel Grid.Column="0">
-                                <DockPanel Margin="0,3.5">
+                                <DockPanel Margin="0,2.5">
+                                    <TextBlock Text="WASD / 方向键" FontSize="11.5" FontWeight="Medium" Foreground="{StaticResource PfTextPrimary}" Width="86"/>
+                                    <TextBlock Text="1px / Shift 10px 移动" FontSize="11.5" Foreground="{StaticResource PfTextMuted}"/>
+                                </DockPanel>
+                                <DockPanel Margin="0,2.5">
+                                    <TextBlock Text="R / K" FontSize="11.5" FontWeight="Medium" Foreground="{StaticResource PfTextPrimary}" Width="86"/>
+                                    <TextBlock Text="历史选区 / 按键提示" FontSize="11.5" Foreground="{StaticResource PfTextMuted}"/>
+                                </DockPanel>
+                                <DockPanel Margin="0,2.5">
                                     <TextBlock Text="C / Shift" FontSize="11.5" FontWeight="Medium" Foreground="{StaticResource PfTextPrimary}" Width="86" Typography.NumeralAlignment="Tabular"/>
                                     <TextBlock Text="复制色值 / 切换格式" FontSize="11.5" Foreground="{StaticResource PfTextMuted}"/>
                                 </DockPanel>
-                                <DockPanel Margin="0,3.5">
-                                    <TextBlock Text="WASD / 方向键" FontSize="11.5" FontWeight="Medium" Foreground="{StaticResource PfTextPrimary}" Width="86"/>
-                                    <TextBlock Text="指针 / 选区 1px 微调" FontSize="11.5" Foreground="{StaticResource PfTextMuted}"/>
-                                </DockPanel>
-                                <DockPanel Margin="0,3.5">
+                                <DockPanel Margin="0,2.5">
                                     <TextBlock Text="双击 / Enter" FontSize="11.5" FontWeight="Medium" Foreground="{StaticResource PfTextPrimary}" Width="86"/>
                                     <TextBlock Text="确认复制并退出" FontSize="11.5" Foreground="{StaticResource PfTextMuted}"/>
                                 </DockPanel>
-                                <DockPanel Margin="0,3.5">
-                                    <TextBlock Text="Shift + F3" FontSize="11.5" FontWeight="Medium" Foreground="{StaticResource PfTextPrimary}" Width="86"/>
-                                    <TextBlock Text="隐藏 / 显示全部贴图" FontSize="11.5" Foreground="{StaticResource PfTextMuted}"/>
+                                <DockPanel Margin="0,2.5">
+                                    <TextBlock Text="右键 / Esc" FontSize="11.5" FontWeight="Medium" Foreground="{StaticResource PfTextPrimary}" Width="86"/>
+                                    <TextBlock Text="逐步撤回或退出" FontSize="11.5" Foreground="{StaticResource PfTextMuted}"/>
                                 </DockPanel>
                             </StackPanel>
                             <StackPanel Grid.Column="2">
-                                <DockPanel Margin="0,3.5">
-                                    <TextBlock Text="右键 / Esc" FontSize="11.5" FontWeight="Medium" Foreground="{StaticResource PfTextPrimary}" Width="82"/>
-                                    <TextBlock Text="逐步撤回或退出" FontSize="11.5" Foreground="{StaticResource PfTextMuted}"/>
-                                </DockPanel>
-                                <DockPanel Margin="0,3.5">
-                                    <TextBlock Text="滚轮 / Space" FontSize="11.5" FontWeight="Medium" Foreground="{StaticResource PfTextPrimary}" Width="82"/>
+                                <DockPanel Margin="0,2.5">
+                                    <TextBlock Text="滚轮 / Space" FontSize="11.5" FontWeight="Medium" Foreground="{StaticResource PfTextPrimary}" Width="84"/>
                                     <TextBlock Text="贴图缩放 / 二次标注" FontSize="11.5" Foreground="{StaticResource PfTextMuted}"/>
                                 </DockPanel>
-                                <DockPanel Margin="0,3.5">
-                                    <TextBlock Text="Ctrl+Shift+F3" FontSize="11.5" FontWeight="Medium" Foreground="{StaticResource PfTextPrimary}" Width="82"/>
+                                <DockPanel Margin="0,2.5">
+                                    <TextBlock Text="Shift + F3" FontSize="11.5" FontWeight="Medium" Foreground="{StaticResource PfTextPrimary}" Width="84"/>
+                                    <TextBlock Text="隐藏 / 显示全部贴图" FontSize="11.5" Foreground="{StaticResource PfTextMuted}"/>
+                                </DockPanel>
+                                <DockPanel Margin="0,2.5">
+                                    <TextBlock Text="Ctrl+Shift+F3" FontSize="11.5" FontWeight="Medium" Foreground="{StaticResource PfTextPrimary}" Width="84"/>
                                     <TextBlock Text="还原最近关闭贴图" FontSize="11.5" Foreground="{StaticResource PfTextMuted}"/>
                                 </DockPanel>
-                                <DockPanel Margin="0,3.5">
-                                    <TextBlock Text="Ctrl+Shift+T" FontSize="11.5" FontWeight="Medium" Foreground="{StaticResource PfTextPrimary}" Width="82"/>
-                                    <TextBlock Text="切换贴图鼠标穿透" FontSize="11.5" Foreground="{StaticResource PfTextMuted}"/>
+                                <DockPanel Margin="0,2.5">
+                                    <TextBlock Text="Alt + F3" FontSize="11.5" FontWeight="Medium" Foreground="{StaticResource PfTextPrimary}" Width="84"/>
+                                    <TextBlock Text="贴图穿透（有贴图生效）" FontSize="11.5" Foreground="{StaticResource PfTextMuted}"/>
+                                </DockPanel>
+                                <DockPanel Margin="0,2.5">
+                                    <TextBlock Text="L" FontSize="11.5" FontWeight="Medium" Foreground="{StaticResource PfTextPrimary}" Width="84"/>
+                                    <TextBlock Text="冻结 / 实时画面切换" FontSize="11.5" Foreground="{StaticResource PfTextMuted}"/>
                                 </DockPanel>
                             </StackPanel>
                         </Grid>

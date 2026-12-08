@@ -47,13 +47,13 @@ namespace Greenshot.Base.Core
         private readonly TimeSpan _retryDelay;
 
         /// <param name="ui">Dispatcher for the UI thread, only used for virtual files on the clipboard</param>
-        /// <param name="maxAttempts">Attempts when the clipboard is held by another process, default 15</param>
-        /// <param name="retryDelay">Delay between the attempts, default 200 ms</param>
-        public ClipboardService(IUiDispatcher ui, int maxAttempts = 15, TimeSpan? retryDelay = null)
+        /// <param name="maxAttempts">Attempts when the clipboard is held by another process, default 40</param>
+        /// <param name="retryDelay">Delay between the attempts, default 25 ms</param>
+        public ClipboardService(IUiDispatcher ui, int maxAttempts = 40, TimeSpan? retryDelay = null)
         {
             _ui = ui ?? throw new ArgumentNullException(nameof(ui));
             _maxAttempts = Math.Max(1, maxAttempts);
-            _retryDelay = retryDelay ?? TimeSpan.FromMilliseconds(200);
+            _retryDelay = retryDelay ?? TimeSpan.FromMilliseconds(25);
         }
 
         /// <summary>
