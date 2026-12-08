@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html lang="es">
+	<head>
+		<meta charset="utf-8">
+		<meta name="viewport" content="width=device-width, initial-scale=1">
+		<title>Ayuda de Greenshot</title>
+		<style>
+		* {font-family: "Segoe UI", Tahoma, Arial, Sans-serif;}
+		body {max-width:60em;margin:0 auto;padding:0 16px 24px 16px;}
+		h1 {font-size:20px;}
+		h2 {font-size:16px;color:#009900;margin-top:28px;}
+		h3 {font-size:14px;margin-top:20px;}
+		small {font-size:11px;}
+		p, li, td, th {font-size:13px;line-height:1.5em;}
+		a:link, a:hover, a:visited, a:active {color:#007700;}
+		kbd {background-color:#eeeeee;border:1px solid #bbbbbb;padding:0 3px;border-radius:3px;white-space:nowrap;}
+		p.hint {background-color:#ffffdd;border:1px solid #ddddbb;padding:5px 8px;}
+		table {border-collapse:collapse;margin:6px 0;}
+		th, td {border:1px solid #dddddd;padding:3px 8px;text-align:left;vertical-align:top;}
+		th {background-color:#f2f2f2;}
+		em {font-style:normal;font-weight:bold;}
+		:root {--greenshot-icon:url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAEgklEQVR4nO2WXWxTZRjHf+er3y0j3dhXuw8DHRsEJoPEBEY0CMEbPtR4gUiciYQgd4ImeqMRZuK9qBgwXBjDFcSQoASVz4RIXPnY5raAbN1GS7d1LWU9p2c9PV6UlBE76ACHFz5X7/l4/s/vvO95n/cvtLa2mjzDEJ9l8f8B/tsAjkqN6rVRLCWT/yqAXLB4RZoXD3cg2Qy0ESu/vtmCoUmzB1DSmESyGQDYytI4fRruuglqN0SIXfPQe7AOM/uUAKrXjEwRrsU0YfSPElK3bDiqNMY7PaRjCq0H+hBlE29zgniPm8g5L44qjcmkzGSy4HcUB9D8cW9O+Pk48V4XkXNeZGeG8zubsXgmuRuyo3gyCMKDiY3b+5m/dRBDk7j4/mJi1zyPBSBOFRYEWPhuP2uOXGLND5eQXRnMrIAeVwjuCxC76uH6935uX/BSuzEMgGQzqH45imQ3CGwbJNA2gOLKFD8DwfYAdZvCxK55iJz3svTDvpyw3cC3Nsp4Z+7Lhk/NY/jUvHziaHAOlavHABi7MoemHTep25yDclZrBPc2FAfgrEzz+weLmZyQ/iEcuzpn2sSOTxupWDWKOmJlvNODf300/8xRoWEv01nxeRcuv0r31/X0H60sqCN8YWIO/TyP4L4csahkqVw9hjpiJXa1+HWd25Sk5ZMekLIE9zZQ1pJgwbYQAIYmcmL9yoI7R4bclNm8Osv3dePyq/z5TT2xX2b2U413uzn1xor8taMynR+nIrZpt62cjin0HKqhdmOYuU1JABbtukHoeDlmViicVUQM/VSOIJo4fSr9xwpPP4B8ctMLOeJyPX9TjVqfqDiAmYXQ8YpHvidLdgNDlRg8UY6oZHPER6ueqPhMQnb5VZzVGrUbw8Q63XTvf+6ptdmiANKjVlZ9dQVRyVK6LE6iz0XkbOmsAYhZAxDu20Jhlh2CrCcULrcHqH81TKzTQ+Ssd3YB5m8ZQpBMLu5ZRGbi8U+1xwZo3HETAHddio7PiuvfNq/OivZunDUpeg5M32aLifyKO6rUopNqNoQpaUyiOA2adv6FIJrYKzR866JY5uqPFpgSsjZmQZRMer+rLTopFbblx2rUiq1U56XDHUh2A23Uwm9bl5NJFWfh5DNty9Djyoyoh0+WI1lMnP4UA8eqKFl4F8l+z8KV6rj8Kk6fSu2mMOOdbnq+rZ/+LFh9sIPTbxVPDLk2O/Dj/TarJ2Qmhuw4fSrjXW60qJWV+y8jKibepQnivW7Cpwv3FtlepuOqUbGXazlj0uWm79DMTKfiznBh1xIsngx3B+0oTgOKPErkeI+LVMTKyi/vdcOWOHeuuwifLsVRkUZPSg/dng3vDBB4O5TzhrsXYRoO9Dsywb0N1G3OLcHDOqt84b1mZLvxYDcUTAJtAzS0hTBUiYt7Fk9rTqZ6Q9+6KIk+N/WvDyMqWS591PRIxyxmJwX0OzKX2wOMd3m4caSa8JlS6l+7lRO2G/hfuY1oyTJ/yxALtoWQHUZeYCxYkh+PdpTQtOMmjdv7aWgLsWT39YcWB/gbBUPC48UgfpEAAAAASUVORK5CYII=);}
+		h1 {background:var(--greenshot-icon) no-repeat left center;background-size:32px;padding-left:40px;line-height:32px;}
+		a[href^="greenshot:"] {background:#eef8ee var(--greenshot-icon) no-repeat 3px center;background-size:16px;border:1px solid #99cc99;border-radius:3px;padding:0 4px 0 22px;text-decoration:none;white-space:nowrap;}
+		a[href^="greenshot:"]:hover {background-color:#ddf0dd;}
+		[dir="rtl"] h1 {background-position:right center;padding-left:0;padding-right:40px;}
+		[dir="rtl"] a[href^="greenshot:"] {background-position:right 3px center;padding:0 22px 0 4px;}
+		</style>
+	</head>
+	<body>
+	<h1>Ayuda de Greenshot</h1>
+	<!--
+	Note to translator: uncomment the entry below to have your effort honored
+	-->
+	<!--<small>Traducción al español de la ayuda: TU_NOMBRE (versión anterior: Alejandro de Gárate)</small>-->
+
+	<p class="hint">
+		Los enlaces que empiezan por <code>greenshot:</code>, como <a href="greenshot://settings">abrir las preferencias</a>,
+		abren esa ventana de Greenshot. Funcionan cuando Greenshot se instaló con el instalador, no en la versión portable
+		ni en Greenshot Light. Es posible que el navegador pregunte antes de abrir Greenshot.
+	</p>
+
+	<h2>Contenido</h2>
+	<ol>
+		<li><a href="#start">Primeros pasos</a></li>
+		<li><a href="#screenshot">Hacer una captura de pantalla</a>
+			<ol>
+				<li><a href="#capture-screen">La pantalla de captura</a></li>
+				<li><a href="#capture-modes">Región, ventana, tamaño fijo y texto</a></li>
+				<li><a href="#capture-keys">Teclas mientras selecciona</a></li>
+				<li><a href="#capture-live">Seleccionar sin congelar la pantalla</a></li>
+			</ol>
+		</li>
+		<li><a href="#destinations">A dónde va la captura</a></li>
+		<li><a href="#editor">El editor de imágenes</a>
+			<ol>
+				<li><a href="#editor-tabs">Pestañas</a></li>
+				<li><a href="#editor-tools">Herramientas de dibujo</a></li>
+				<li><a href="#editor-highlight">Destacar y ocultar</a></li>
+				<li><a href="#editor-crop">Recortar</a></li>
+				<li><a href="#editor-effects">Efectos, girar y cambiar el tamaño</a></li>
+				<li><a href="#editor-reuse">Añadir imágenes y reutilizar elementos</a></li>
+				<li><a href="#editor-export">Guardar y exportar</a></li>
+			</ol>
+		</li>
+		<li><a href="#recipes">Pasos automáticos y recetas</a></li>
+		<li><a href="#settings">Las preferencias</a></li>
+		<li><a href="#troubleshooting">Cuando algo no funciona</a></li>
+		<li><a href="#help">¿Quiere ayudar?</a></li>
+	</ol>
+
+	<a name="start"></a>
+	<h2>Primeros pasos</h2>
+	<p>
+		Greenshot funciona en segundo plano. Su icono está junto al reloj, en el área de notificación de la barra de tareas.
+		Haga clic en él con el botón derecho del ratón para abrir el menú con todas las capturas, las <em>Preferencias...</em> y esta ayuda.
+	</p>
+	<p class="hint">
+		¿No ve el icono? Windows 11 puede ocultarlo detrás de la flecha (^). <a href="greenshot://self-service?section=setup">Tu configuración</a>
+		en Autoservicio lo muestra junto al reloj y también comprueba si la tecla <kbd>Impr Pant</kbd> llega a Greenshot.
+	</p>
+
+	<a name="screenshot"></a>
+	<h2>Hacer una captura de pantalla</h2>
+	<p>Inicie una captura con una tecla rápida o desde el menú del icono de Greenshot:</p>
+	<table>
+		<tr><th>Captura</th><th>Tecla rápida</th><th>Qué ocurre</th></tr>
+		<tr><td><em>Capturar región</em></td><td><kbd>Impr Pant</kbd></td><td>Se abre la pantalla de captura y usted selecciona qué capturar.</td></tr>
+		<tr><td><em>Capturar ventana</em></td><td><kbd>Alt</kbd> + <kbd>Impr Pant</kbd></td><td>Captura la ventana activa al momento. Con <em>Usar modo interactivo de caputara de ventana</em> (<a href="greenshot://settings?tab=capture">pestaña Capturar</a>) elige la ventana en la pantalla de captura.</td></tr>
+		<tr><td><em>Capturar pantalla completa</em></td><td><kbd>Ctrl</kbd> + <kbd>Impr Pant</kbd></td><td>Captura la pantalla al momento. Con más de un monitor, el menú del icono ofrece todos los monitores o uno de ellos.</td></tr>
+		<tr><td><em>Capturar última región</em></td><td><kbd>Mayús</kbd> + <kbd>Impr Pant</kbd></td><td>Vuelve a capturar la misma área que su última captura.</td></tr>
+		<tr><td><em>Abrir imagen desde el portapapeles</em></td><td>ninguna</td><td>Abre la imagen del portapapeles.</td></tr>
+	</table>
+	<p>
+		El menú también tiene <em>Capturar ventana de lista</em>, que captura una ventana abierta que usted elige sin la pantalla de captura,
+		<em>Abrir archivo de imagen</em> y <em>Abrir carpeta de última captura</em>.
+		Puede cambiar las teclas rápidas en las <a href="greenshot://settings?tab=general">preferencias, pestaña General</a>.
+	</p>
+
+	<a name="capture-screen"></a>
+	<h3>La pantalla de captura</h3>
+	<p>
+		Greenshot toma una imagen de todos sus monitores y la muestra encima de todo. Nada cambia mientras selecciona,
+		así que un menú abierto o una información sobre herramientas se quedan donde estaban. Solo se captura la parte que selecciona.
+		<kbd>Esc</kbd> cierra la pantalla de captura sin capturar nada.
+	</p>
+	<p>Encima de la imagen verá:</p>
+	<ul>
+		<li>la <em>selección</em> con su tamaño,</li>
+		<li>el <em>zoom</em>, una lupa junto al ratón que muestra cada píxel, para colocar una esquina con exactitud,</li>
+		<li>paneles en las esquinas: las <em>teclas</em> (<kbd>F1</kbd>), la <em>información</em> (<kbd>I</kbd>) y la <em>vista previa</em> de la selección (<kbd>P</kbd>).
+			Se apartan solos de su camino.</li>
+	</ul>
+	<p class="hint">
+		Pulse <kbd>F1</kbd> mientras selecciona: el panel de teclas siempre muestra las teclas que funcionan en ese momento.
+		Greenshot recuerda cuando oculta un panel; <kbd>F1</kbd> o <kbd>I</kbd> lo vuelven a mostrar.
+	</p>
+
+	<a name="capture-modes"></a>
+	<h3>Región, ventana, tamaño fijo y texto</h3>
+	<ul>
+		<li><em>Región</em>: arrastre un rectángulo con el ratón; al soltar se captura. Con el teclado: las flechas mueven el ratón,
+			<kbd>Intro</kbd> inicia la selección y otro <kbd>Intro</kbd> la captura. Mantenga <kbd>Mayús</kbd> para cambiar solo el ancho o solo el alto.</li>
+		<li><em>Ventana</em> (<kbd>Espacio</kbd>): se selecciona la ventana bajo el ratón; un clic o <kbd>Intro</kbd> la captura.
+			Greenshot selecciona la parte más interior, por ejemplo una barra de herramientas; vaya al borde exterior de una ventana para seleccionarla entera.
+			<kbd>Tab</kbd> y <kbd>Mayús</kbd> + <kbd>Tab</kbd> seleccionan la ventana siguiente o la anterior.</li>
+		<li><em>Tamaño fijo</em> (<kbd>F</kbd>): un rectángulo de un tamaño exacto, por ejemplo 1280 × 720, sigue al ratón. <kbd>1</kbd> – <kbd>9</kbd>, <kbd>0</kbd> eligen un tamaño,
+			<kbd>C</kbd> cambia la esquina por la que lo sujeta el ratón, mantenga <kbd>Alt</kbd> para colocarlo sin ajustarlo a las ventanas. Sus propios tamaños se definen en la
+			<a href="greenshot://settings?tab=capture">pestaña Capturar</a>; también se ofrecen los tamaños de sus últimas capturas.
+			Con <kbd>S</kbd> escribes un ancho y un alto. Un tamaño también puede tener un lugar, en una pantalla o en la ventana de un programa: al elegirlo, el área vuelve allí.</li>
+		<li><em>Texto</em> (<kbd>T</kbd>): Greenshot lee el texto de la pantalla con el reconocimiento de texto de Windows y enmarca cada línea.
+			Haga clic en una línea, o arrastre sobre palabras, para capturarlas. Para obtener las palabras como texto, envíe la captura a <em>Windows OCR</em>,
+			que copia el texto al portapapeles. Hace falta un idioma de reconocimiento instalado en Windows; el idioma se elige en la
+			<a href="greenshot://settings?tab=capture">pestaña Capturar</a>, <em>Reconocimiento de texto (OCR)</em>.</li>
+	</ul>
+	<p class="hint">
+		Con la extensión de códigos QR, Greenshot encuentra códigos QR en la pantalla y los enmarca. Haga clic en uno para copiar su contenido o abrir su dirección web.
+	</p>
+
+	<a name="capture-keys"></a>
+	<h3>Teclas mientras selecciona</h3>
+	<table>
+		<tr><th>Tecla</th><th>Qué hace</th></tr>
+		<tr><td><kbd>Esc</kbd></td><td>Cancelar la captura</td></tr>
+		<tr><td><kbd>Espacio</kbd></td><td>Cambiar entre región y ventana</td></tr>
+		<tr><td><kbd>F</kbd> / <kbd>T</kbd></td><td>Capturar un tamaño fijo / capturar texto</td></tr>
+		<tr><td><kbd>M</kbd></td><td>Mostrar u ocultar el puntero del ratón en la captura</td></tr>
+		<tr><td><kbd>L</kbd></td><td>Cambiar entre la pantalla congelada y la pantalla en vivo</td></tr>
+		<tr><td><kbd>Z</kbd></td><td>Mostrar u ocultar el zoom</td></tr>
+		<tr><td><kbd>F1</kbd> / <kbd>I</kbd> / <kbd>P</kbd></td><td>Mostrar u ocultar las teclas / la información / mover u ocultar la vista previa</td></tr>
+		<tr><td>Flechas</td><td>Mover el ratón un píxel, con <kbd>Ctrl</kbd> diez píxeles</td></tr>
+		<tr><td><kbd>Intro</kbd></td><td>Iniciar o terminar la selección, capturar la ventana</td></tr>
+	</table>
+
+	<a name="capture-live"></a>
+	<h3>Seleccionar sin congelar la pantalla</h3>
+	<p>
+		Desactive <em>Congelar la pantalla al seleccionar</em> en la <a href="greenshot://settings?tab=capture">pestaña Capturar</a>, o pulse
+		<kbd>L</kbd> mientras selecciona, y seleccionará sobre la pantalla en vivo: un vídeo sigue reproduciéndose y la captura se toma cuando termina
+		la selección. El modo texto y la vista previa necesitan la imagen congelada. Los menús abiertos suelen cerrarse al hacer clic, así que use la pantalla congelada para ellos.
+	</p>
+	<p class="hint">
+		¿Algo aparece solo después de un momento? Ajuste <em>Milisegundos de espera antes de capturar</em> en la
+		<a href="greenshot://settings?tab=capture">pestaña Capturar</a>, o seleccione sobre la pantalla en vivo.
+	</p>
+
+	<a name="destinations"></a>
+	<h2>A dónde va la captura</h2>
+	<p>
+		Después de la captura, Greenshot la envía a sus destinos. Por defecto pregunta cada vez con un pequeño menú.
+		Cada destino tiene allí una letra subrayada fija, por ejemplo <kbd>C</kbd> para el portapapeles y <kbd>S</kbd> para guardar, para elegirlo con el teclado.
+		Elija sus destinos en la <a href="greenshot://settings?tab=destination">pestaña Destino de la captura de pantalla</a>, o en <em>Preferencias rápidas</em> en el menú del icono.
+	</p>
+	<ul>
+		<li><em>Abrir imagen en el editor</em>: anotar primero la captura, vea <a href="#editor">el editor de imágenes</a>.</li>
+		<li><em>Guardar directamente</em> usa la carpeta y el patrón de nombre de archivo de la <a href="greenshot://settings?tab=output">pestaña Salida</a>; <em>Guardar como</em> los pregunta.</li>
+		<li><em>Copiar al portapapeles</em>, <em>Enviar a imprimir</em>, <em>Correo electrónico</em>, <em>Windows share</em> y <em>Windows OCR</em> (copia el texto de la captura).</li>
+		<li>Las extensiones añaden más destinos, por ejemplo Microsoft Word, Excel, PowerPoint, Outlook y OneNote, PDF, Box, Dropbox, Jira y Confluence.
+			Se configuran en la <a href="greenshot://settings?tab=plugins">pestaña Extensiones</a>, donde también puede desactivar una extensión.</li>
+	</ul>
+	<p>
+		La columna <em>Disponibles</em> de la <a href="greenshot://settings?tab=destination">pestaña Destino de la captura de pantalla</a> desactiva un destino en todas partes.
+		Qué notificaciones recibe tras una captura se ajusta en la <a href="greenshot://settings?tab=capture">pestaña Capturar</a>, <em>Notificaciones</em>.
+	</p>
+
+	<a name="editor"></a>
+	<h2>El editor de imágenes</h2>
+	<p>
+		El editor añade formas, texto, flechas, resaltados y más a una captura, u oculta lo que otros no deben ver.
+		Además de sus capturas, abre imágenes desde un archivo o desde el portapapeles (menú del icono).
+		Todo lo que dibuja sigue siendo un elemento que puede seleccionar, mover, cambiar o eliminar.
+	</p>
+
+	<a name="editor-tabs"></a>
+	<h3>Pestañas</h3>
+	<p>
+		Una ventana del editor muestra varias imágenes como pestañas; una nueva captura se abre como pestaña en la ventana del editor que usó por última vez.
+		<kbd>Ctrl</kbd> + <kbd>Tab</kbd> va a la pestaña siguiente y <kbd>Ctrl</kbd> + <kbd>W</kbd> cierra una. Arrastre una pestaña a otra ventana del editor,
+		o haga clic en ella con el botón derecho para moverla a una ventana nueva. El <em>+</em> de la barra de pestañas crea una imagen nueva y vacía.
+		Al cerrar una ventana con imágenes sin guardar, Greenshot pregunta una sola vez: <em>Guardar todo</em>, <em>Descartar todo</em> o cancelar.
+		¿Prefiere una ventana por captura? Desactive las pestañas en la <a href="greenshot://settings?tab=editor">pestaña Editor</a>.
+	</p>
+
+	<a name="editor-tools"></a>
+	<h3>Herramientas de dibujo</h3>
+	<p>
+		Elija una herramienta a la izquierda del editor, en el menú <em>Objeto</em> o con su tecla, y arrastre sobre la imagen.
+		La barra de herramientas superior muestra las opciones de la herramienta o de los elementos seleccionados, por ejemplo color de línea, color de relleno y grosor.
+	</p>
+	<table>
+		<tr><th>Tecla</th><th>Herramienta</th><th>Tecla</th><th>Herramienta</th></tr>
+		<tr><td><kbd>Esc</kbd></td><td>Selección</td><td><kbd>S</kbd></td><td>Bocadillo</td></tr>
+		<tr><td><kbd>R</kbd></td><td>Rectángulo</td><td><kbd>I</kbd></td><td>Contador (pasos numerados)</td></tr>
+		<tr><td><kbd>E</kbd></td><td>Elipse</td><td><kbd>M</kbd></td><td>Emoji</td></tr>
+		<tr><td><kbd>L</kbd></td><td>Línea</td><td><kbd>H</kbd></td><td>Destacar</td></tr>
+		<tr><td><kbd>A</kbd></td><td>Flecha</td><td><kbd>O</kbd></td><td>Ocultar</td></tr>
+		<tr><td><kbd>F</kbd></td><td>Mano alzada</td><td><kbd>C</kbd></td><td>Recortar</td></tr>
+		<tr><td><kbd>T</kbd></td><td>Texto</td><td><kbd>Z</kbd></td><td>Cambiar el tamaño de la imagen</td></tr>
+	</table>
+	<ul>
+		<li>Mantenga <kbd>Mayús</kbd> al dibujar para obtener un cuadrado o un círculo, o líneas en pasos de 15°; al cambiar el tamaño mantiene la proporción.
+			Mantenga <kbd>Ctrl</kbd> para dibujar o cambiar el tamaño desde el centro, útil para una elipse alrededor de algo.</li>
+		<li>Texto: dibuje el cuadro de texto y escriba. Haga doble clic en un texto para cambiarlo; <kbd>Intro</kbd> termina, <kbd>Mayús</kbd> + <kbd>Intro</kbd> empieza una línea nueva.</li>
+		<li>Elementos seleccionados: las flechas los mueven (con <kbd>Mayús</kbd> diez píxeles), <kbd>Ctrl</kbd> + flechas cambian su tamaño,
+			<kbd>Re Pág</kbd> / <kbd>Av Pág</kbd> los suben o bajan un nivel, <kbd>Supr</kbd> los elimina, <kbd>Ctrl</kbd> + <kbd>D</kbd> los duplica.
+			Mantenga <kbd>Mayús</kbd> y haga clic para seleccionar varios elementos.</li>
+		<li><kbd>Ctrl</kbd> + <kbd>Z</kbd> deshace, <kbd>Ctrl</kbd> + <kbd>Y</kbd> rehace.</li>
+	</ul>
+
+	<a name="editor-highlight"></a>
+	<h3>Destacar y ocultar</h3>
+	<p>Dibuje el área de destacar (<kbd>H</kbd>) u ocultar (<kbd>O</kbd>) como un rectángulo y elija el modo en la barra de herramientas:</p>
+	<ul>
+		<li><em>Destacar texto</em> colorea el área como un marcador, <em>Destacar área</em> oscurece y difumina todo lo demás,
+			<em>Escala de grises</em> pone todo lo demás en gris, <em>Ampliar</em> agranda el área.</li>
+		<li><em>Pixelizar</em> o <em>Emborronar</em> ocultan contraseñas, nombres, números de cuenta o caras.</li>
+	</ul>
+
+	<a name="editor-crop"></a>
+	<h3>Recortar</h3>
+	<p>
+		Elija la herramienta de recorte (<kbd>C</kbd>) y dibuje el área que quiere conservar; <kbd>Intro</kbd> confirma, <kbd>Esc</kbd> cancela.
+		Pulse <kbd>C</kbd> otra vez, o use <em>Modo de recorte</em> en la barra de herramientas, para cambiar el modo:
+	</p>
+	<ul>
+		<li><em>Recortar verticalmente</em> o <em>Recortar horizontalmente</em> quita una franja de la imagen y une el resto, por ejemplo para omitir
+			el centro vacío de una página larga. <em>Bordes de corte</em> elige cómo se ve la unión: recta, zigzag, ondulada, rasgada o sin costura.</li>
+		<li><em>Autorrecortar</em> quita un borde de un solo color alrededor de la imagen.</li>
+	</ul>
+
+	<a name="editor-effects"></a>
+	<h3>Efectos, girar y cambiar el tamaño</h3>
+	<table>
+		<tr><th>Teclas</th><th>Qué hacen</th></tr>
+		<tr><td><kbd>Ctrl</kbd> + <kbd>Q</kbd></td><td>Sombra</td></tr>
+		<tr><td><kbd>Ctrl</kbd> + <kbd>B</kbd></td><td>Borde</td></tr>
+		<tr><td><kbd>Ctrl</kbd> + <kbd>T</kbd></td><td>Borde rasgado</td></tr>
+		<tr><td><kbd>Ctrl</kbd> + <kbd>G</kbd> / <kbd>Ctrl</kbd> + <kbd>I</kbd></td><td>Escala de grises / invertir, por ejemplo para ahorrar tinta al imprimir</td></tr>
+		<tr><td><kbd>Ctrl</kbd> + <kbd>,</kbd> / <kbd>Ctrl</kbd> + <kbd>.</kbd></td><td>Girar en sentido antihorario / horario</td></tr>
+		<tr><td><kbd>Ctrl</kbd> + <kbd>Mayús</kbd> + <kbd>+</kbd> / <kbd>-</kbd></td><td>Agrandar / reducir el lienzo</td></tr>
+		<tr><td><kbd>Ctrl</kbd> + <kbd>+</kbd> / <kbd>-</kbd>, <kbd>Ctrl</kbd> + <kbd>0</kbd>, <kbd>Ctrl</kbd> + <kbd>9</kbd></td><td>Acercar / alejar, tamaño real, ajustar a la ventana</td></tr>
+	</table>
+	<p>
+		Un borde rasgado sigue siendo un elemento que puede cambiar; <em>Aplicar a la imagen</em> en la barra de herramientas lo convierte en parte de la imagen.
+	</p>
+
+	<a name="editor-reuse"></a>
+	<h3>Añadir imágenes y reutilizar elementos</h3>
+	<ul>
+		<li>Arrastre un archivo de imagen al editor, o pegue una imagen con <kbd>Ctrl</kbd> + <kbd>V</kbd>. <em>Insertar ventana</em> en el menú <em>Editar</em> añade una captura de otra ventana abierta.</li>
+		<li>Use los mismos elementos en muchas capturas: <em>Guardar objetos a fichero</em> en el menú <em>Objeto</em>, y <em>Cargar objetos de fichero</em> en la siguiente captura.</li>
+		<li>Guarde como archivo <code>.greenshot</code> para que cada elemento siga siendo editable y continuar más tarde.</li>
+	</ul>
+
+	<a name="editor-export"></a>
+	<h3>Guardar y exportar</h3>
+	<table>
+		<tr><th>Teclas</th><th>Qué hacen</th></tr>
+		<tr><td><kbd>Ctrl</kbd> + <kbd>S</kbd></td><td><em>Guardar</em>, en la carpeta de la <a href="greenshot://settings?tab=output">pestaña Salida</a></td></tr>
+		<tr><td><kbd>Ctrl</kbd> + <kbd>Mayús</kbd> + <kbd>S</kbd></td><td><em>Guardar como...</em>: elegir carpeta, nombre y formato de imagen</td></tr>
+		<tr><td><kbd>Ctrl</kbd> + <kbd>Mayús</kbd> + <kbd>C</kbd></td><td><em>Copiar imagen al portapapeles</em></td></tr>
+		<tr><td><kbd>Ctrl</kbd> + <kbd>P</kbd></td><td><em>Imprimir</em></td></tr>
+		<tr><td><kbd>Ctrl</kbd> + <kbd>E</kbd></td><td><em>Correo electrónico</em>: un mensaje nuevo con la imagen adjunta</td></tr>
+	</table>
+	<p>
+		El menú <em>Archivo</em> y la barra de herramientas superior muestran todos sus destinos, también los de las extensiones.
+		Después de guardar, haga clic con el botón derecho en la barra de estado inferior para copiar la ruta del archivo o abrir su carpeta.
+	</p>
+
+	<a name="recipes"></a>
+	<h2>Pasos automáticos y recetas</h2>
+	<p>
+		Las recetas hacen cosas con sus capturas automáticamente, por ejemplo añadir un borde a cada captura, o guardarla y subirla de una vez.
+		<em>Preferencias rápidas</em> &gt; <em>Pasos automáticos</em> en el menú del icono activa o desactiva los pasos ya preparados;
+		<em>Más…</em> abre sus ajustes en la <a href="greenshot://settings?tab=recipes">pestaña Recetas</a>.
+		El menú <em>Recetas</em> del icono inicia sus recetas y abre el <a href="greenshot://recipe-manager">Administrador de recetas</a> y el Recipe Editor.
+		Las recetas vienen con la extensión Recipe Editor.
+	</p>
+
+	<a name="settings"></a>
+	<h2>Las preferencias</h2>
+	<p>Abra las preferencias con <em>Preferencias...</em> en el menú del icono, o con los enlaces de abajo.</p>
+	<ul>
+		<li><a href="greenshot://settings?tab=general">General</a>: idioma, colores (claro, oscuro o como Windows), tamaño de los iconos,
+			<em>Cargar Greenshot cuando se inicia Windows</em>, las teclas rápidas, el proxy y cada cuánto busca Greenshot actualizaciones.</li>
+		<li><a href="greenshot://settings?tab=capture">Capturar</a>: capturar el puntero del ratón, sonido de cámara, lupa, congelar la pantalla,
+			notificaciones, la espera antes de una captura, sus tamaños fijos, la captura interactiva de ventanas y el idioma del reconocimiento de texto.</li>
+		<li><a href="greenshot://settings?tab=output">Salida</a>: la carpeta y el patrón de nombre de archivo para guardar (haga clic en <em>?</em> para ver los marcadores,
+			por ejemplo <code>${YYYY}-${MM}-${DD}</code> o <code>${title}</code>; una <code>\</code> en el patrón crea carpetas), el formato de imagen y la calidad JPEG.</li>
+		<li><a href="greenshot://settings?tab=destination">Destino de la captura de pantalla</a>: qué ocurre tras una captura, vea <a href="#destinations">a dónde va la captura</a>.</li>
+		<li><a href="greenshot://settings?tab=editor">Editor</a>: pestañas, el tamaño de la ventana del editor, la pregunta de guardar al cerrarla, y el tamaño y color de una imagen nueva.</li>
+		<li><a href="greenshot://settings?tab=printer">Impresora</a>: ajustar la imagen a la página, girarla o centrarla, imprimir en color, escala de grises o invertida, y un pie con fecha y hora.</li>
+		<li><a href="greenshot://settings?tab=plugins">Extensiones</a>: activar o desactivar extensiones y configurarlas. Los cambios se aplican en el próximo inicio de Greenshot.</li>
+		<li><a href="greenshot://settings?tab=expert">Experto</a>: ajustes para casos especiales, por ejemplo escritorio remoto, captura con DirectX (necesaria para pantallas HDR), memoria y velocidad,
+			y los formatos del portapapeles. Cámbielos solo si sabe lo que hacen.</li>
+	</ul>
+	<p class="hint">
+		Greenshot guarda sus ajustes en <code>greenshot.ini</code>, en <code>%APPDATA%\Greenshot</code> (la versión portable lo guarda junto a Greenshot.exe).
+		<a href="greenshot://self-service?section=files">Archivos y configuración</a> en Autoservicio muestra dónde está.
+	</p>
+
+	<a name="troubleshooting"></a>
+	<h2>Cuando algo no funciona</h2>
+	<p>
+		Autoservicio comprueba Greenshot y soluciona la mayoría de los problemas. Ábralo con <em>Acerca de Greenshot</em> en el menú del icono y luego <em>Autoservicio</em>,
+		o vaya directamente a la sección adecuada:
+	</p>
+	<ul>
+		<li><kbd>Impr Pant</kbd> no hace nada o abre otra cosa: <a href="greenshot://self-service?section=hotkeys">Teclas rápidas y conflictos</a>
+			muestra si OneDrive o la Herramienta Recortes se han quedado con la tecla, y se la devuelve a Greenshot.</li>
+		<li>No encuentra sus capturas: <a href="greenshot://self-service?section=files">Archivos y configuración</a> muestra dónde las guarda Greenshot.</li>
+		<li>Copiar al portapapeles falla: <a href="greenshot://self-service?section=clipboard">Diagnóstico del portapapeles</a> encuentra el programa que bloquea el portapapeles.</li>
+		<li>Greenshot se cierra de golpe o falta una extensión tras una actualización: <a href="greenshot://self-service?section=checksum">Integridad de la instalación</a> comprueba los archivos instalados.</li>
+		<li>Informar de un problema: <em>Copiar información del sistema</em> en <a href="greenshot://self-service?section=system">Sistema y hardware</a> y los
+			<a href="greenshot://log?search=ERROR">errores del registro</a> nos ayudan a ayudarle. Informe de problemas en
+			<a target="_blank" href="https://github.com/greenshot/greenshot/issues">github.com/greenshot/greenshot/issues</a>.</li>
+	</ul>
+
+	<a name="help"></a>
+	<h2>¿Quiere ayudar?</h2>
+
+	<a name="help-donate"></a>
+	<h3>Considere una donación</h3>
+	<p>
+		Ponemos mucho trabajo en Greenshot para ofrecer buen software gratuito y de código abierto. Si le hace más productivo,
+		le ahorra a usted o a su empresa tiempo y dinero, o simplemente le gusta Greenshot: por favor, considere apoyarnos.
+		En <a target="_blank" href="https://getgreenshot.org/support/">https://getgreenshot.org/support/</a> verá cómo puede ayudar.
+	</p>
+
+	<a name="help-spread"></a>
+	<h3>Corra la voz</h3>
+	<p>
+		Si le gusta Greenshot, hable de él a sus amigos y compañeros. Valore Greenshot en portales de software o enlace nuestra página desde su blog o sitio web.
+	</p>
+	<p>
+		Dé una estrella a Greenshot en <a target="_blank" href="https://github.com/greenshot/greenshot">GitHub</a>, así otros lo encuentran más fácilmente:
+		<br><iframe src="https://ghbtns.com/github-btn.html?user=greenshot&amp;repo=greenshot&amp;type=star&amp;count=true&amp;size=large" frameborder="0" width="170" height="30" title="GitHub"></iframe>
+	</p>
+
+	</body>
+</html>

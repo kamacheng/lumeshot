@@ -1,0 +1,1005 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.Globalization;
+using System.Linq;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using Dapplo.Windows.Common.Extensions;
+using Dapplo.Windows.Common.Structs;
+using Dapplo.Windows.Desktop;
+using Dapplo.Windows.User32;
+using Greenshot.Annotation;
+using Greenshot.Base.Core;
+using Greenshot.Base.Interfaces;
+using Greenshot.Base.Threading;
+using Greenshot.Shell;
+using Brush = System.Windows.Media.Brush;
+using Brushes = System.Windows.Media.Brushes;
+using CaptureMode = Greenshot.Base.Interfaces.CaptureMode;
+using Color = System.Windows.Media.Color;
+using Pen = System.Windows.Media.Pen;
+using Point = System.Windows.Point;
+
+namespace Greenshot.Capturing.Views
+{
+    public partial class CaptureWindow
+    {
+        private enum EditDragMode
+        {
+            None,
+            MovingSelection,
+            ResizingHandle
+        }
+
+        private const int MinSelectionSize = 8;
+
+        private static readonly Pen EditBorderOuterPen;
+        private static readonly Pen EditBorderInnerPen;
+        private static readonly Pen EditHandleStrokePen;
+
+        static CaptureWindow()
+        {
+            EditBorderOuterPen = new Pen(new SolidColorBrush(Color.FromArgb(0x90, 0x00, 0x00, 0x00)), 1.0);
+            EditBorderOuterPen.Freeze();
+            EditBorderInnerPen = new Pen(new SolidColorBrush(Color.FromArgb(0xEC, 0xFF, 0xFF, 0xFF)), 1.2);
+            EditBorderInnerPen.Freeze();
+            EditHandleStrokePen = new Pen(new SolidColorBrush(Color.FromArgb(0xD8, 0x10, 0x10, 0x14)), 1.4);
+            EditHandleStrokePen.Freeze();
+        }
+
+        // Color picker state
+        private readonly byte[] _pixelReadBuffer = new byte[4];
+        private ColorFormatMode _colorFormatMode = ColorFormatMode.Hex;
+        private Color _currentPickedColor = Colors.Black;
+        private bool _shiftPressedIdle;
+
+        // In-place selection editing & annotation state
+        private bool _isEditingSelection;
+        private NativeRect _editSelectionRect = NativeRect.Empty;
+        private EditDragMode _editDragMode = EditDragMode.None;
+        private int _editHandleIndex = -1;
+        private Point _editDragStart;
+        private NativeRect _editDragStartRect = NativeRect.Empty;
+        private bool _lumeShotInitialized;
+
+        /// <summary>
+        /// True while any CaptureWindow overlay is currently open on screen.
+        /// </summary>
+        public static bool IsAnyOpen => _openCaptureCount > 0;
+
+        private static int _openCaptureCount;
+
+        /// <summary>
+        /// Tracks the capture window currently in edit mode so the global Pin hotkey (e.g. F3) can pin the active selection.
+        /// </summary>
+        public static CaptureWindow ActiveEditingInstance { get; private set; }
+
+        /// <summary>
+        /// Invoked by global Pin hotkey (e.g. F3) when a capture selection is actively being edited.
+        /// Commits any in-progress inline text first so nothing is lost.
+        /// </summary>
+        public bool TryTriggerPinFromHotkey()
+        {
+            if (!_isEditingSelection || _closed || _finishing)
+            {
+                return false;
+            }
+            AnnotationHost.CommitInlineText();
+            ConfirmEdit(CaptureConfirmAction.Pin);
+            return true;
+        }
+
+        /// <summary>
+        /// Explicit action chosen by the user on the floating toolbar / shortcut (Copy, Save, Pin).
+        /// </summary>
+        public CaptureConfirmAction ConfirmAction { get; private set; } = CaptureConfirmAction.None;
+
+        /// <summary>
+        /// Pre-rendered merged bitmap (base crop + all vector annotations) produced on the UI thread when annotations exist.
+        /// Null when there are no annotations (preserves full HDR / raw crop fidelity).
+        /// </summary>
+        public Bitmap AnnotatedBitmap { get; private set; }
+
+        /// <summary>
+        /// Editable vector annotations in selection-local pixel coordinates (carried over to M4 PinWindow).
+        /// </summary>
+        public List<AnnotationItem> Annotations { get; private set; }
+
+        private void InitializeLumeShotOverlays()
+        {
+            if (_lumeShotInitialized) return;
+            _lumeShotInitialized = true;
+            System.Threading.Interlocked.Increment(ref _openCaptureCount);
+
+            ToolbarHost.AttachCanvas(AnnotationHost);
+            AnnotationHost.InlineTextStateChanged += SetCaptureImeEnabled;
+            ToolbarHost.CopyRequested += () => ConfirmEdit(CaptureConfirmAction.Copy);
+            ToolbarHost.SaveRequested += () => ConfirmEdit(CaptureConfirmAction.Save);
+            ToolbarHost.PinRequested += () => ConfirmEdit(CaptureConfirmAction.Pin);
+            ToolbarHost.CancelRequested += Cancel;
+            ToolbarHost.LayoutMetricsChanged += () =>
+            {
+                if (_isEditingSelection)
+                {
+                    PositionEditToolbar();
+                }
+            };
+
+            PreviewMouseLeftButtonDown += OnLumeShotPreviewMouseLeftButtonDown;
+            PreviewMouseMove += OnLumeShotPreviewMouseMove;
+            PreviewMouseLeftButtonUp += OnLumeShotPreviewMouseLeftButtonUp;
+            PreviewMouseRightButtonDown += OnLumeShotPreviewMouseRightButtonDown;
+        }
+
+        private void ApplyLumeShotDpiScale()
+        {
+            double s = Math.Max(0.5, _dpiScale);
+            var scaleTransform = new ScaleTransform(s, s);
+            scaleTransform.Freeze();
+
+            ColorPickerBadge.LayoutTransform = scaleTransform;
+            EditSizePill.LayoutTransform = scaleTransform;
+            ToolbarHost.LayoutTransform = scaleTransform;
+            AnnotationHost.DisplayScale = 1.0 / s;
+
+            if (_zoomSize > 0)
+            {
+                UpdateColorPickerBadgeLayout(_zoomSize);
+            }
+            if (_isEditingSelection)
+            {
+                UpdateEditSelectionVisuals(refreshObfuscateSource: false);
+            }
+        }
+
+        private void CleanupLumeShotOverlays()
+        {
+            if (_lumeShotInitialized)
+            {
+                _lumeShotInitialized = false;
+                System.Threading.Interlocked.Decrement(ref _openCaptureCount);
+            }
+            if (ReferenceEquals(ActiveEditingInstance, this))
+            {
+                ActiveEditingInstance = null;
+            }
+            AnnotationHost.InlineTextStateChanged -= SetCaptureImeEnabled;
+            ToolbarHost.DetachCanvas();
+            AnnotationHost.SourceBitmap = null;
+            if (_modelessResult != true && DialogResult != true && AnnotatedBitmap != null)
+            {
+                AnnotatedBitmap.Dispose();
+                AnnotatedBitmap = null;
+            }
+        }
+
+        #region Zoomer Color Picker
+
+        private void UpdateColorPicker()
+        {
+            if (_isEditingSelection || !_zoomerShown)
+            {
+                return;
+            }
+
+            Color c = ReadCursorPixelColorFast();
+            _currentPickedColor = c;
+
+            ColorSwatchBorder.Background = new SolidColorBrush(c);
+            ColorValueText.Text = ColorPickerFormatter.Format(c, _colorFormatMode);
+            ColorModeText.Text = ColorPickerFormatter.ModeTag(_colorFormatMode);
+        }
+
+        private Color ReadCursorPixelColorFast()
+        {
+            if (_live)
+            {
+                if (_livePixelsCopy != null)
+                {
+                    try
+                    {
+                        var dc = _livePixelsCopy.GetPixel(ZoomSourceSize / 2, ZoomSourceSize / 2);
+                        return Color.FromRgb(dc.R, dc.G, dc.B);
+                    }
+                    catch
+                    {
+                        // Fall through to GetLivePixelColor
+                    }
+                }
+                return GetLivePixelColor(_cursorPos);
+            }
+
+            if (_screenImage == null || _cursorPos.X < 0 || _cursorPos.Y < 0 || _cursorPos.X >= _screenImage.PixelWidth || _cursorPos.Y >= _screenImage.PixelHeight)
+            {
+                return Colors.Black;
+            }
+
+            try
+            {
+                _screenImage.CopyPixels(new Int32Rect(_cursorPos.X, _cursorPos.Y, 1, 1), _pixelReadBuffer, 4, 0);
+                return Color.FromRgb(_pixelReadBuffer[2], _pixelReadBuffer[1], _pixelReadBuffer[0]);
+            }
+            catch
+            {
+                return Colors.Black;
+            }
+        }
+
+        private NativeSize GetZoomerWithColorPickerSize(int zoomSize)
+        {
+            ColorPickerBadge.Visibility = Visibility.Visible;
+            UpdateColorPicker();
+            UpdateColorPickerBadgeLayout(zoomSize);
+
+            double gap = Math.Round(6.0 * _dpiScale);
+            int badgeW = (int)Math.Ceiling(ColorPickerBadge.DesiredSize.Width);
+            int badgeH = (int)Math.Ceiling(ColorPickerBadge.DesiredSize.Height);
+            return new NativeSize(Math.Max(zoomSize, badgeW), zoomSize + (int)gap + badgeH);
+        }
+
+        private void UpdateColorPickerBadgeLayout(int zoomSize)
+        {
+            ColorPickerBadge.Measure(new System.Windows.Size(double.PositiveInfinity, double.PositiveInfinity));
+            double gap = Math.Round(6.0 * _dpiScale);
+            double badgeW = ColorPickerBadge.DesiredSize.Width;
+            double offsetX = Math.Max(0, (zoomSize - badgeW) / 2.0);
+            Canvas.SetLeft(ColorPickerBadge, offsetX);
+            Canvas.SetTop(ColorPickerBadge, zoomSize + gap);
+        }
+
+        private void CopyCurrentColorAndClose()
+        {
+            if (_isEditingSelection)
+            {
+                return;
+            }
+
+            Color c = ReadCursorPixelColorFast();
+            string formatted = ColorPickerFormatter.Format(c, _colorFormatMode);
+            try
+            {
+                Clipboard.SetDataObject(formatted, true);
+            }
+            catch (Exception ex)
+            {
+                Log.Warn("WPF Clipboard.SetDataObject failed for color picker, falling back to WinForms clipboard", ex);
+                try
+                {
+                    System.Windows.Forms.Clipboard.SetText(formatted);
+                }
+                catch (Exception ex2)
+                {
+                    Log.Error("Failed to copy color value to clipboard", ex2);
+                }
+            }
+
+            Cancel();
+            CinemaOsdWindow.ShowMessage($"已复制色值 · {formatted}");
+        }
+
+        private void OnLumeShotShiftKeyDown()
+        {
+            if (!_isEditingSelection && !_toolMouseDown)
+            {
+                _shiftPressedIdle = true;
+            }
+        }
+
+        private void OnLumeShotShiftKeyUp()
+        {
+            if (_shiftPressedIdle && !_isEditingSelection && !_toolMouseDown)
+            {
+                _colorFormatMode = ColorPickerFormatter.Next(_colorFormatMode);
+                UpdateColorPicker();
+                if (_zoomSize > 0)
+                {
+                    UpdateColorPickerBadgeLayout(_zoomSize);
+                }
+            }
+            _shiftPressedIdle = false;
+        }
+
+        #endregion
+
+        #region In-Place Selection Editing & Annotation
+
+        private bool TryEnterEditMode(NativeRect rect, IInteropWindow window)
+        {
+            if (_isEditingSelection || rect.Width <= 0 || rect.Height <= 0 || _activeTool?.Mode == CaptureMode.Text)
+            {
+                return false;
+            }
+
+            if (_live)
+            {
+                FreezeAndEnterEditModeAsync(rect, window).FireAndLog("Freeze live screen for in-place edit mode", Log);
+                return true;
+            }
+
+            EnterEditModeCore(rect, window);
+            return true;
+        }
+
+        private async Task FreezeAndEnterEditModeAsync(NativeRect rect, IInteropWindow window)
+        {
+            await FreezeAsync(null).ConfigureAwait(true);
+            if (_closed || _finishing)
+            {
+                return;
+            }
+            EnterEditModeCore(rect, window);
+        }
+
+        private void EnterEditModeCore(NativeRect rect, IInteropWindow window)
+        {
+            _isEditingSelection = true;
+            ActiveEditingInstance = this;
+            _editSelectionRect = ClampSelectionRect(rect);
+            _acceptedWindow = window;
+            _usedCaptureMode = _activeTool.Mode;
+            if (IsMouseCaptured)
+            {
+                ReleaseMouseCapture();
+            }
+            _editDragMode = EditDragMode.None;
+            _editHandleIndex = -1;
+
+            // Hide Greenshot hover/selection HUD
+            SelectionPath.Visibility = Visibility.Collapsed;
+            LabelLayer.Clear();
+            UpdateCrosshair(false);
+            Zoomer.Visibility = Visibility.Collapsed;
+            PanelHost.Visibility = Visibility.Collapsed;
+            FeatureLayer.Visibility = Visibility.Collapsed;
+            ToolLayer.Visibility = Visibility.Collapsed;
+            ToolBackgroundLayer.Visibility = Visibility.Collapsed;
+            NumberedHotspotLayer.Visibility = Visibility.Collapsed;
+            ToolTip = null;
+            Cursor = Cursors.Arrow;
+
+            // Show LumeShot editing layers
+            DimmingPath.Visibility = Visibility.Visible;
+            EditChromeLayer.Visibility = Visibility.Visible;
+            EditSizePill.Visibility = Visibility.Visible;
+            AnnotationHost.Visibility = Visibility.Visible;
+            ToolbarHost.Visibility = Visibility.Visible;
+
+            AnnotationHost.ClearAll();
+            AnnotationHost.ActiveTool = AnnotationToolKind.Select;
+            AnnotationHost.DisplayScale = 1.0 / Math.Max(0.5, _dpiScale);
+            ToolbarHost.RefreshUiState();
+
+            UpdateEditSelectionVisuals(refreshObfuscateSource: true);
+
+            if (!IsActive && !_live)
+            {
+                Activate();
+                WindowHelper.ToForeground(new WindowInteropHelper(this).Handle);
+            }
+        }
+
+        private void ExitEditMode()
+        {
+            if (!_isEditingSelection) return;
+
+            AnnotationHost.CancelInlineText();
+            AnnotationHost.ClearAll();
+            AnnotationHost.SourceBitmap = null;
+            AnnotationHost.ActiveTool = AnnotationToolKind.Select;
+
+            _isEditingSelection = false;
+            if (ReferenceEquals(ActiveEditingInstance, this))
+            {
+                ActiveEditingInstance = null;
+            }
+            if (IsMouseCaptured)
+            {
+                ReleaseMouseCapture();
+            }
+            _editDragMode = EditDragMode.None;
+            _editHandleIndex = -1;
+            _editSelectionRect = NativeRect.Empty;
+
+            DimmingPath.Visibility = Visibility.Collapsed;
+            EditChromeLayer.Visibility = Visibility.Collapsed;
+            EditSizePill.Visibility = Visibility.Collapsed;
+            AnnotationHost.Visibility = Visibility.Collapsed;
+            ToolbarHost.Visibility = Visibility.Collapsed;
+
+            PanelHost.Visibility = Visibility.Visible;
+            FeatureLayer.Visibility = Visibility.Visible;
+            ToolLayer.Visibility = Visibility.Visible;
+            ToolBackgroundLayer.Visibility = Visibility.Visible;
+            NumberedHotspotLayer.Visibility = Visibility.Visible;
+            Zoomer.Visibility = Visibility.Visible;
+
+            _activeTool?.Deactivate();
+            _activeTool?.Activate(this);
+            UpdateZoomerVisibility();
+            UpdateSelection();
+            Redraw();
+        }
+
+        private void ConfirmEdit(CaptureConfirmAction action)
+        {
+            if (_closed || _finishing || !_isEditingSelection)
+            {
+                return;
+            }
+
+            AnnotationHost.CommitInlineText();
+
+            _captureRect = _editSelectionRect;
+            ConfirmAction = action;
+            var items = AnnotationHost.CloneItems();
+            Annotations = items;
+
+            if (items.Count > 0 && _capture?.Image is Bitmap fullBmp)
+            {
+                try
+                {
+                    using var cropped = CropBitmapSafe(fullBmp, _editSelectionRect);
+                    if (cropped != null)
+                    {
+                        AnnotatedBitmap?.Dispose();
+                        AnnotatedBitmap = AnnotationRenderer.RenderMergedBitmap(cropped, items);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Log.Error("Failed to render merged annotated bitmap", ex);
+                }
+            }
+            else
+            {
+                AnnotatedBitmap?.Dispose();
+                AnnotatedBitmap = null;
+            }
+
+            Finish(true);
+        }
+
+        private void UpdateEditSelectionVisuals(bool refreshObfuscateSource)
+        {
+            var r = _editSelectionRect;
+            if (r.Width <= 0 || r.Height <= 0) return;
+
+            // 1. Dimming mask excluding exact selection rectangle
+            var fullGeo = new RectangleGeometry(new Rect(0, 0, _screenBounds.Width, _screenBounds.Height));
+            var holeGeo = new RectangleGeometry(new Rect(r.X, r.Y, r.Width, r.Height));
+            var maskGeo = new CombinedGeometry(GeometryCombineMode.Exclude, fullGeo, holeGeo);
+            maskGeo.Freeze();
+            DimmingPath.Data = maskGeo;
+
+            // 2. Crisp selection border (1px outside selection) + 8 resize handles
+            double handleR = 4.6 * _dpiScale;
+            var selRect = new Rect(r.X, r.Y, r.Width, r.Height);
+            using (var dc = EditChromeLayer.Open())
+            {
+                dc.DrawRectangle(null, EditBorderOuterPen, new Rect(r.X - 1.5, r.Y - 1.5, r.Width + 3.0, r.Height + 3.0));
+                dc.DrawRectangle(null, EditBorderInnerPen, new Rect(r.X - 0.5, r.Y - 0.5, r.Width + 1.0, r.Height + 1.0));
+
+                foreach (var pt in AnnotationRenderer.GetEightHandles(selRect))
+                {
+                    dc.DrawEllipse(Brushes.White, EditHandleStrokePen, pt, handleR, handleR);
+                }
+            }
+
+            // 3. Dimension badge anchored above selection top-left
+            EditSizeText.Text = string.Format(CultureInfo.InvariantCulture, "{0} × {1}", r.Width, r.Height);
+            EditSizePill.Measure(new System.Windows.Size(double.PositiveInfinity, double.PositiveInfinity));
+            var mon = GetMonitorBoundsForRect(r);
+            double pillW = EditSizePill.DesiredSize.Width;
+            double pillH = EditSizePill.DesiredSize.Height;
+            double pillGap = Math.Round(6.0 * _dpiScale);
+            double pillX = Math.Max(mon.Left + pillGap, Math.Min(mon.Right - pillW - pillGap, r.X));
+            double pillY = r.Y - pillH - pillGap;
+            if (pillY < mon.Top + pillGap)
+            {
+                pillY = r.Y + pillGap;
+            }
+            Canvas.SetLeft(EditSizePill, pillX);
+            Canvas.SetTop(EditSizePill, pillY);
+
+            // 4. Position & size AnnotationCanvas exactly 1:1 over selection
+            Canvas.SetLeft(AnnotationHost, r.X);
+            Canvas.SetTop(AnnotationHost, r.Y);
+            AnnotationHost.Width = r.Width;
+            AnnotationHost.Height = r.Height;
+
+            if (refreshObfuscateSource)
+            {
+                AnnotationHost.SourceBitmap = CreateCroppedSource(r);
+            }
+
+            // 5. Smart-position floating toolbar
+            PositionEditToolbar();
+        }
+
+        private void PositionEditToolbar()
+        {
+            var r = _editSelectionRect;
+            if (r.Width <= 0 || r.Height <= 0) return;
+
+            var mon = GetMonitorBoundsForRect(r);
+            double gap = Math.Round(10.0 * _dpiScale);
+            double edgeMargin = Math.Round(8.0 * _dpiScale);
+
+            // Reserve vertical room for expanded property sub-bar so toolbar doesn't jump vertically when clicking tools
+            double mainH = Math.Round(40.0 * _dpiScale);
+            double propReserveH = Math.Round(42.0 * _dpiScale);
+            double fullMaxH = mainH + propReserveH;
+
+            bool fitsBelow = r.Bottom + gap + fullMaxH <= mon.Bottom - edgeMargin;
+            bool fitsAbove = r.Top - gap - fullMaxH >= mon.Top + edgeMargin;
+
+            ToolbarHost.ExpandUpward = !fitsBelow;
+            ToolbarHost.Measure(new System.Windows.Size(double.PositiveInfinity, double.PositiveInfinity));
+            double tbW = ToolbarHost.DesiredSize.Width;
+            double tbH = ToolbarHost.DesiredSize.Height;
+
+            double x = r.Right - tbW;
+            x = Math.Max(mon.Left + edgeMargin, Math.Min(mon.Right - edgeMargin - tbW, x));
+
+            double y;
+            if (fitsBelow)
+            {
+                y = r.Bottom + gap;
+            }
+            else if (fitsAbove)
+            {
+                y = r.Top - gap - tbH;
+            }
+            else
+            {
+                // Fullscreen / large selection: dock cleanly inside bottom-right
+                y = Math.Min(r.Bottom, mon.Bottom) - gap - tbH;
+            }
+
+            y = Math.Max(mon.Top + edgeMargin, Math.Min(mon.Bottom - edgeMargin - tbH, y));
+            double finalX = Math.Round(x);
+            double finalY = Math.Round(y);
+            Canvas.SetLeft(ToolbarHost, finalX);
+            Canvas.SetTop(ToolbarHost, finalY);
+            ToolbarHost.UpdateGlassBackdrop(_screenImage, finalX, finalY, _dpiScale, Conf.FrostStrength);
+        }
+
+        private NativeRect GetMonitorBoundsForRect(NativeRect rect)
+        {
+            var centerScreen = new NativePoint(
+                _screenBounds.X + rect.X + rect.Width / 2,
+                _screenBounds.Y + rect.Y + rect.Height / 2);
+            return DisplayInfo.GetBounds(centerScreen).Offset(-_screenBounds.X, -_screenBounds.Y);
+        }
+
+        private BitmapSource CreateCroppedSource(NativeRect rect)
+        {
+            if (_screenImage == null) return null;
+            int x = Math.Max(0, Math.Min(_screenImage.PixelWidth - 1, rect.X));
+            int y = Math.Max(0, Math.Min(_screenImage.PixelHeight - 1, rect.Y));
+            int w = Math.Max(0, Math.Min(_screenImage.PixelWidth - x, rect.Width));
+            int h = Math.Max(0, Math.Min(_screenImage.PixelHeight - y, rect.Height));
+            if (w <= 0 || h <= 0) return null;
+            try
+            {
+                var crop = new CroppedBitmap(_screenImage, new Int32Rect(x, y, w, h));
+                crop.Freeze();
+                return crop;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private static Bitmap CropBitmapSafe(Bitmap source, NativeRect rect)
+        {
+            int x = Math.Max(0, Math.Min(source.Width - 1, rect.X));
+            int y = Math.Max(0, Math.Min(source.Height - 1, rect.Y));
+            int w = Math.Max(0, Math.Min(source.Width - x, rect.Width));
+            int h = Math.Max(0, Math.Min(source.Height - y, rect.Height));
+            if (w <= 0 || h <= 0) return null;
+
+            var bmp = new Bitmap(w, h, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+            bmp.SetResolution(source.HorizontalResolution, source.VerticalResolution);
+            using (var g = Graphics.FromImage(bmp))
+            {
+                g.CompositingMode = CompositingMode.SourceCopy;
+                g.InterpolationMode = InterpolationMode.NearestNeighbor;
+                g.PixelOffsetMode = PixelOffsetMode.None;
+                g.DrawImage(source, new Rectangle(0, 0, w, h), new Rectangle(x, y, w, h), GraphicsUnit.Pixel);
+            }
+            return bmp;
+        }
+
+        private NativeRect ClampSelectionRect(NativeRect rect)
+        {
+            int maxW = Math.Max(MinSelectionSize, _screenBounds.Width);
+            int maxH = Math.Max(MinSelectionSize, _screenBounds.Height);
+            int x = Math.Max(0, Math.Min(maxW - MinSelectionSize, rect.X));
+            int y = Math.Max(0, Math.Min(maxH - MinSelectionSize, rect.Y));
+            int w = Math.Max(MinSelectionSize, Math.Min(_screenBounds.Width - x, rect.Width));
+            int h = Math.Max(MinSelectionSize, Math.Min(_screenBounds.Height - y, rect.Height));
+            return new NativeRect(x, y, w, h);
+        }
+
+        private void ApplySelectionRectChange(NativeRect newRect, bool refreshObfuscateSource)
+        {
+            newRect = ClampSelectionRect(newRect);
+            if (newRect.Equals(_editSelectionRect)) return;
+
+            int dx = _editSelectionRect.X - newRect.X;
+            int dy = _editSelectionRect.Y - newRect.Y;
+            _editSelectionRect = newRect;
+
+            // Keep existing annotations pinned to exact screen pixels when top-left shifts
+            if (dx != 0 || dy != 0)
+            {
+                AnnotationHost.OffsetAll(dx, dy);
+            }
+
+            bool hasObfuscate = AnnotationHost.Items.Any(i => i.Kind == AnnotationToolKind.Obfuscate);
+            UpdateEditSelectionVisuals(refreshObfuscateSource || hasObfuscate);
+        }
+
+        private int HitTestSelectionHandle(Point rootPt)
+        {
+            double r = 9.0 * _dpiScale;
+            var handles = AnnotationRenderer.GetEightHandles(new Rect(_editSelectionRect.X, _editSelectionRect.Y, _editSelectionRect.Width, _editSelectionRect.Height));
+            for (int i = 0; i < handles.Length; i++)
+            {
+                if ((rootPt - handles[i]).Length <= r)
+                {
+                    return i;
+                }
+            }
+            return -1;
+        }
+
+        private bool IsWithinElement(DependencyObject source, DependencyObject ancestor)
+        {
+            var cur = source;
+            while (cur != null)
+            {
+                if (ReferenceEquals(cur, ancestor)) return true;
+                cur = VisualTreeHelper.GetParent(cur) ?? LogicalTreeHelper.GetParent(cur);
+            }
+            return false;
+        }
+
+        #endregion
+
+        #region Edit Mode Mouse & Keyboard Input
+
+        private void OnLumeShotPreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+        {
+            if (!_isEditingSelection) return;
+
+            var src = e.OriginalSource as DependencyObject;
+            if (IsWithinElement(src, ToolbarHost))
+            {
+                return;
+            }
+
+            if (AnnotationHost.IsEditingText)
+            {
+                // Keep clicks inside the inline TextBox (moving caret / IME selection)
+                if (src is TextBox || IsAncestorOfType<TextBox>(src))
+                {
+                    return;
+                }
+                AnnotationHost.CommitInlineText();
+                e.Handled = true;
+                return;
+            }
+
+            Point rootPt = e.GetPosition(Root);
+
+            // Check 8 outer selection resize handles first (unless user clicked an already-selected annotation handle)
+            Point localPt = new Point(rootPt.X - _editSelectionRect.X, rootPt.Y - _editSelectionRect.Y);
+            bool hittingSelectedAnnotation = AnnotationHost.SelectedItem != null && AnnotationHost.HitTestAny(localPt);
+            if (!hittingSelectedAnnotation)
+            {
+                int handleIdx = HitTestSelectionHandle(rootPt);
+                if (handleIdx >= 0)
+                {
+                    _editDragMode = EditDragMode.ResizingHandle;
+                    _editHandleIndex = handleIdx;
+                    _editDragStart = rootPt;
+                    _editDragStartRect = _editSelectionRect;
+                    CaptureMouse();
+                    e.Handled = true;
+                    return;
+                }
+            }
+        }
+
+        private void HandleEditModeBubbledLeftDown(MouseButtonEventArgs e)
+        {
+            if (!_isEditingSelection) return;
+            if (IsWithinElement(e.OriginalSource as DependencyObject, ToolbarHost)) return;
+
+            Point rootPt = e.GetPosition(Root);
+            var selRect = new Rect(_editSelectionRect.X, _editSelectionRect.Y, _editSelectionRect.Width, _editSelectionRect.Height);
+
+            if (selRect.Contains(rootPt) && AnnotationHost.ActiveTool == AnnotationToolKind.Select)
+            {
+                if (e.ClickCount == 2)
+                {
+                    ConfirmEdit(CaptureConfirmAction.Copy);
+                    e.Handled = true;
+                    return;
+                }
+
+                _editDragMode = EditDragMode.MovingSelection;
+                _editDragStart = rootPt;
+                _editDragStartRect = _editSelectionRect;
+                CaptureMouse();
+                Cursor = Cursors.SizeAll;
+                e.Handled = true;
+            }
+        }
+
+        private void OnLumeShotPreviewMouseMove(object sender, MouseEventArgs e)
+        {
+            if (!_isEditingSelection) return;
+
+            Point rootPt = e.GetPosition(Root);
+
+            if (_editDragMode == EditDragMode.MovingSelection)
+            {
+                int dx = (int)Math.Round(rootPt.X - _editDragStart.X);
+                int dy = (int)Math.Round(rootPt.Y - _editDragStart.Y);
+                int nx = Math.Max(0, Math.Min(_screenBounds.Width - _editDragStartRect.Width, _editDragStartRect.X + dx));
+                int ny = Math.Max(0, Math.Min(_screenBounds.Height - _editDragStartRect.Height, _editDragStartRect.Y + dy));
+                ApplySelectionRectChange(new NativeRect(nx, ny, _editDragStartRect.Width, _editDragStartRect.Height), refreshObfuscateSource: false);
+                e.Handled = true;
+                return;
+            }
+
+            if (_editDragMode == EditDragMode.ResizingHandle)
+            {
+                int px = Math.Max(0, Math.Min(_screenBounds.Width, (int)Math.Round(rootPt.X)));
+                int py = Math.Max(0, Math.Min(_screenBounds.Height, (int)Math.Round(rootPt.Y)));
+
+                int left = _editDragStartRect.Left;
+                int top = _editDragStartRect.Top;
+                int right = _editDragStartRect.Right;
+                int bottom = _editDragStartRect.Bottom;
+
+                switch (_editHandleIndex)
+                {
+                    case 0: left = px; top = py; break;
+                    case 1: top = py; break;
+                    case 2: right = px; top = py; break;
+                    case 3: right = px; break;
+                    case 4: right = px; bottom = py; break;
+                    case 5: bottom = py; break;
+                    case 6: left = px; bottom = py; break;
+                    case 7: left = px; break;
+                }
+
+                int normL = Math.Min(left, right);
+                int normR = Math.Max(left, right);
+                int normT = Math.Min(top, bottom);
+                int normB = Math.Max(top, bottom);
+
+                int w = Math.Max(MinSelectionSize, normR - normL);
+                int h = Math.Max(MinSelectionSize, normB - normT);
+                ApplySelectionRectChange(new NativeRect(normL, normT, w, h), refreshObfuscateSource: false);
+                e.Handled = true;
+                return;
+            }
+
+            // Update cursor when hovering over outer selection handles
+            if (!IsWithinElement(e.OriginalSource as DependencyObject, ToolbarHost) && !AnnotationHost.IsEditingText)
+            {
+                int h = HitTestSelectionHandle(rootPt);
+                if (h >= 0)
+                {
+                    Cursor = h switch
+                    {
+                        0 or 4 => Cursors.SizeNWSE,
+                        2 or 6 => Cursors.SizeNESW,
+                        1 or 5 => Cursors.SizeNS,
+                        _ => Cursors.SizeWE
+                    };
+                }
+                else
+                {
+                    var selRect = new Rect(_editSelectionRect.X, _editSelectionRect.Y, _editSelectionRect.Width, _editSelectionRect.Height);
+                    Cursor = selRect.Contains(rootPt) && AnnotationHost.ActiveTool == AnnotationToolKind.Select
+                        ? Cursors.SizeAll
+                        : Cursors.Arrow;
+                }
+            }
+        }
+
+        private void OnLumeShotPreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+        {
+            if (!_isEditingSelection || _editDragMode == EditDragMode.None) return;
+
+            if (IsMouseCaptured)
+            {
+                ReleaseMouseCapture();
+            }
+            _editDragMode = EditDragMode.None;
+            _editHandleIndex = -1;
+            // Ensure Obfuscate source crop is always fresh after move/resize finishes
+            AnnotationHost.SourceBitmap = CreateCroppedSource(_editSelectionRect);
+            Cursor = Cursors.Arrow;
+            e.Handled = true;
+        }
+
+        private void OnLumeShotPreviewMouseRightButtonDown(object sender, MouseButtonEventArgs e)
+        {
+            if (IsWithinElement(e.OriginalSource as DependencyObject, ToolbarHost))
+            {
+                return;
+            }
+
+            e.Handled = true;
+
+            if (!_isEditingSelection)
+            {
+                // Snipaste habit: right-click before selecting immediately cancels capture
+                Cancel();
+                return;
+            }
+
+            // Progressive right-click undo: text edit -> deselect item -> reset tool -> re-select region
+            if (AnnotationHost.IsEditingText)
+            {
+                AnnotationHost.CommitInlineText();
+            }
+            else if (AnnotationHost.SelectedItem != null)
+            {
+                AnnotationHost.ClearSelection();
+            }
+            else if (AnnotationHost.ActiveTool != AnnotationToolKind.Select)
+            {
+                AnnotationHost.ActiveTool = AnnotationToolKind.Select;
+            }
+            else
+            {
+                ExitEditMode();
+            }
+        }
+
+        private bool HandleEditModeKeyDown(Key key, ModifierKeys modifiers)
+        {
+            if (AnnotationHost.IsEditingText)
+            {
+                // Let the inline TextBox and Chinese IME receive every keystroke unhindered
+                return false;
+            }
+
+            bool ctrl = (modifiers & ModifierKeys.Control) != 0;
+            bool shift = (modifiers & ModifierKeys.Shift) != 0;
+            bool alt = (modifiers & ModifierKeys.Alt) != 0;
+
+            if (ctrl && !alt)
+            {
+                switch (key)
+                {
+                    case Key.C:
+                        ConfirmEdit(CaptureConfirmAction.Copy);
+                        return true;
+                    case Key.S:
+                        ConfirmEdit(CaptureConfirmAction.Save);
+                        return true;
+                    case Key.Z:
+                        if (shift) AnnotationHost.Redo();
+                        else AnnotationHost.Undo();
+                        return true;
+                    case Key.Y:
+                        AnnotationHost.Redo();
+                        return true;
+                }
+            }
+
+            if (!ctrl && !alt)
+            {
+                switch (key)
+                {
+                    case Key.Enter:
+                        ConfirmEdit(CaptureConfirmAction.Copy);
+                        return true;
+                    case Key.F3:
+                        ConfirmEdit(CaptureConfirmAction.Pin);
+                        return true;
+                    case Key.Delete:
+                    case Key.Back:
+                        AnnotationHost.DeleteSelected();
+                        return true;
+                    case Key.Escape:
+                        if (AnnotationHost.SelectedItem != null)
+                        {
+                            AnnotationHost.ClearSelection();
+                        }
+                        else if (AnnotationHost.ActiveTool != AnnotationToolKind.Select)
+                        {
+                            AnnotationHost.ActiveTool = AnnotationToolKind.Select;
+                        }
+                        else
+                        {
+                            Cancel();
+                        }
+                        return true;
+
+                    // Quick tool switching 1..7
+                    case Key.D1: ToggleTool(AnnotationToolKind.Rectangle); return true;
+                    case Key.D2: ToggleTool(AnnotationToolKind.Ellipse); return true;
+                    case Key.D3: ToggleTool(AnnotationToolKind.Arrow); return true;
+                    case Key.D4: ToggleTool(AnnotationToolKind.Line); return true;
+                    case Key.D5: ToggleTool(AnnotationToolKind.Freehand); return true;
+                    case Key.D6: ToggleTool(AnnotationToolKind.Obfuscate); return true;
+                    case Key.D7: ToggleTool(AnnotationToolKind.Text); return true;
+
+                    // 1px selection nudging (Arrows / WASD), Shift+Arrows/WASD for 1px resize
+                    case Key.Left:
+                    case Key.A:
+                        NudgeEditSelection(-1, 0, shift);
+                        return true;
+                    case Key.Right:
+                    case Key.D:
+                        NudgeEditSelection(1, 0, shift);
+                        return true;
+                    case Key.Up:
+                    case Key.W:
+                        NudgeEditSelection(0, -1, shift);
+                        return true;
+                    case Key.Down:
+                    case Key.S:
+                        NudgeEditSelection(0, 1, shift);
+                        return true;
+                }
+            }
+
+            return true;
+        }
+
+        private void ToggleTool(AnnotationToolKind tool)
+        {
+            AnnotationHost.ActiveTool = AnnotationHost.ActiveTool == tool ? AnnotationToolKind.Select : tool;
+        }
+
+        private void NudgeEditSelection(int dx, int dy, bool resizeEdge)
+        {
+            var r = _editSelectionRect;
+            if (resizeEdge)
+            {
+                int w = Math.Max(MinSelectionSize, Math.Min(_screenBounds.Width - r.X, r.Width + dx));
+                int h = Math.Max(MinSelectionSize, Math.Min(_screenBounds.Height - r.Y, r.Height + dy));
+                ApplySelectionRectChange(new NativeRect(r.X, r.Y, w, h), refreshObfuscateSource: true);
+            }
+            else
+            {
+                int nx = Math.Max(0, Math.Min(_screenBounds.Width - r.Width, r.X + dx));
+                int ny = Math.Max(0, Math.Min(_screenBounds.Height - r.Height, r.Y + dy));
+                ApplySelectionRectChange(new NativeRect(nx, ny, r.Width, r.Height), refreshObfuscateSource: true);
+            }
+        }
+
+        private static bool IsAncestorOfType<T>(DependencyObject node) where T : DependencyObject
+        {
+            var cur = node;
+            while (cur != null)
+            {
+                if (cur is T) return true;
+                cur = VisualTreeHelper.GetParent(cur) ?? LogicalTreeHelper.GetParent(cur);
+            }
+            return false;
+        }
+
+        #endregion
+    }
+}

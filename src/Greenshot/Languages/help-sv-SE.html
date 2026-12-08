@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html lang="sv">
+	<head>
+		<meta charset="utf-8">
+		<meta name="viewport" content="width=device-width, initial-scale=1">
+		<title>Hjälp för Greenshot</title>
+		<style>
+		* {font-family: "Segoe UI", Tahoma, Arial, Sans-serif;}
+		body {max-width:60em;margin:0 auto;padding:0 16px 24px 16px;}
+		h1 {font-size:20px;}
+		h2 {font-size:16px;color:#009900;margin-top:28px;}
+		h3 {font-size:14px;margin-top:20px;}
+		small {font-size:11px;}
+		p, li, td, th {font-size:13px;line-height:1.5em;}
+		a:link, a:hover, a:visited, a:active {color:#007700;}
+		kbd {background-color:#eeeeee;border:1px solid #bbbbbb;padding:0 3px;border-radius:3px;white-space:nowrap;}
+		p.hint {background-color:#ffffdd;border:1px solid #ddddbb;padding:5px 8px;}
+		table {border-collapse:collapse;margin:6px 0;}
+		th, td {border:1px solid #dddddd;padding:3px 8px;text-align:left;vertical-align:top;}
+		th {background-color:#f2f2f2;}
+		em {font-style:normal;font-weight:bold;}
+		:root {--greenshot-icon:url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAEgklEQVR4nO2WXWxTZRjHf+er3y0j3dhXuw8DHRsEJoPEBEY0CMEbPtR4gUiciYQgd4ImeqMRZuK9qBgwXBjDFcSQoASVz4RIXPnY5raAbN1GS7d1LWU9p2c9PV6UlBE76ACHFz5X7/l4/s/vvO95n/cvtLa2mjzDEJ9l8f8B/tsAjkqN6rVRLCWT/yqAXLB4RZoXD3cg2Qy0ESu/vtmCoUmzB1DSmESyGQDYytI4fRruuglqN0SIXfPQe7AOM/uUAKrXjEwRrsU0YfSPElK3bDiqNMY7PaRjCq0H+hBlE29zgniPm8g5L44qjcmkzGSy4HcUB9D8cW9O+Pk48V4XkXNeZGeG8zubsXgmuRuyo3gyCMKDiY3b+5m/dRBDk7j4/mJi1zyPBSBOFRYEWPhuP2uOXGLND5eQXRnMrIAeVwjuCxC76uH6935uX/BSuzEMgGQzqH45imQ3CGwbJNA2gOLKFD8DwfYAdZvCxK55iJz3svTDvpyw3cC3Nsp4Z+7Lhk/NY/jUvHziaHAOlavHABi7MoemHTep25yDclZrBPc2FAfgrEzz+weLmZyQ/iEcuzpn2sSOTxupWDWKOmJlvNODf300/8xRoWEv01nxeRcuv0r31/X0H60sqCN8YWIO/TyP4L4csahkqVw9hjpiJXa1+HWd25Sk5ZMekLIE9zZQ1pJgwbYQAIYmcmL9yoI7R4bclNm8Osv3dePyq/z5TT2xX2b2U413uzn1xor8taMynR+nIrZpt62cjin0HKqhdmOYuU1JABbtukHoeDlmViicVUQM/VSOIJo4fSr9xwpPP4B8ctMLOeJyPX9TjVqfqDiAmYXQ8YpHvidLdgNDlRg8UY6oZHPER6ueqPhMQnb5VZzVGrUbw8Q63XTvf+6ptdmiANKjVlZ9dQVRyVK6LE6iz0XkbOmsAYhZAxDu20Jhlh2CrCcULrcHqH81TKzTQ+Ssd3YB5m8ZQpBMLu5ZRGbi8U+1xwZo3HETAHddio7PiuvfNq/OivZunDUpeg5M32aLifyKO6rUopNqNoQpaUyiOA2adv6FIJrYKzR866JY5uqPFpgSsjZmQZRMer+rLTopFbblx2rUiq1U56XDHUh2A23Uwm9bl5NJFWfh5DNty9Djyoyoh0+WI1lMnP4UA8eqKFl4F8l+z8KV6rj8Kk6fSu2mMOOdbnq+rZ/+LFh9sIPTbxVPDLk2O/Dj/TarJ2Qmhuw4fSrjXW60qJWV+y8jKibepQnivW7Cpwv3FtlepuOqUbGXazlj0uWm79DMTKfiznBh1xIsngx3B+0oTgOKPErkeI+LVMTKyi/vdcOWOHeuuwifLsVRkUZPSg/dng3vDBB4O5TzhrsXYRoO9Dsywb0N1G3OLcHDOqt84b1mZLvxYDcUTAJtAzS0hTBUiYt7Fk9rTqZ6Q9+6KIk+N/WvDyMqWS591PRIxyxmJwX0OzKX2wOMd3m4caSa8JlS6l+7lRO2G/hfuY1oyTJ/yxALtoWQHUZeYCxYkh+PdpTQtOMmjdv7aWgLsWT39YcWB/gbBUPC48UgfpEAAAAASUVORK5CYII=);}
+		h1 {background:var(--greenshot-icon) no-repeat left center;background-size:32px;padding-left:40px;line-height:32px;}
+		a[href^="greenshot:"] {background:#eef8ee var(--greenshot-icon) no-repeat 3px center;background-size:16px;border:1px solid #99cc99;border-radius:3px;padding:0 4px 0 22px;text-decoration:none;white-space:nowrap;}
+		a[href^="greenshot:"]:hover {background-color:#ddf0dd;}
+		[dir="rtl"] h1 {background-position:right center;padding-left:0;padding-right:40px;}
+		[dir="rtl"] a[href^="greenshot:"] {background-position:right 3px center;padding:0 22px 0 4px;}
+		</style>
+	</head>
+	<body>
+	<h1>Hjälp för Greenshot</h1>
+	<!--
+	Note to translator: uncomment the entry below to have your effort honored
+	-->
+	<!--<small>Svensk översättning av hjälpen: DITT_NAMN (tidigare version: Torsten Augustsson)</small>-->
+
+	<p class="hint">
+		Länkar som börjar med <code>greenshot:</code>, till exempel <a href="greenshot://settings">öppna inställningarna</a>,
+		öppnar det fönstret i Greenshot. De fungerar när Greenshot har installerats med installationsprogrammet, inte i den portabla
+		versionen eller i Greenshot Light. Webbläsaren kan fråga innan den öppnar Greenshot.
+	</p>
+
+	<h2>Innehåll</h2>
+	<ol>
+		<li><a href="#start">Kom igång</a></li>
+		<li><a href="#screenshot">Ta en skärmdump</a>
+			<ol>
+				<li><a href="#capture-screen">Skärmdumpsvyn</a></li>
+				<li><a href="#capture-modes">Yta, fönster, fast storlek och text</a></li>
+				<li><a href="#capture-keys">Tangenter medan du markerar</a></li>
+				<li><a href="#capture-live">Markera utan att frysa skärmen</a></li>
+			</ol>
+		</li>
+		<li><a href="#destinations">Vart skärmdumpen tar vägen</a></li>
+		<li><a href="#editor">Bildredigeraren</a>
+			<ol>
+				<li><a href="#editor-tabs">Flikar</a></li>
+				<li><a href="#editor-tools">Ritverktyg</a></li>
+				<li><a href="#editor-highlight">Framhäva och dölja</a></li>
+				<li><a href="#editor-crop">Beskära</a></li>
+				<li><a href="#editor-effects">Effekter, rotera och ändra storlek</a></li>
+				<li><a href="#editor-reuse">Lägga till bilder och återanvända element</a></li>
+				<li><a href="#editor-export">Spara och exportera</a></li>
+			</ol>
+		</li>
+		<li><a href="#recipes">Automatiska steg och recept</a></li>
+		<li><a href="#settings">Inställningarna</a></li>
+		<li><a href="#troubleshooting">När något inte fungerar</a></li>
+		<li><a href="#help">Vill du hjälpa till?</a></li>
+	</ol>
+
+	<a name="start"></a>
+	<h2>Kom igång</h2>
+	<p>
+		Greenshot körs i bakgrunden. Ikonen finns bredvid klockan, i meddelandefältet i aktivitetsfältet.
+		Klicka på den med höger musknapp för att öppna menyn med alla skärmdumpar, <em>Inställningar...</em> och den här hjälpen.
+	</p>
+	<p class="hint">
+		Ser du inte ikonen? Windows 11 kan dölja den bakom pilen (^). <a href="greenshot://self-service?section=setup">Din konfiguration</a>
+		i Självbetjäning visar den bredvid klockan åt dig och kontrollerar också om tangenten <kbd>Print Screen</kbd> når Greenshot.
+	</p>
+
+	<a name="screenshot"></a>
+	<h2>Ta en skärmdump</h2>
+	<p>Starta en skärmdump med ett kortkommando eller från menyn för Greenshot-ikonen:</p>
+	<table>
+		<tr><th>Skärmdump</th><th>Kortkommando</th><th>Vad som händer</th></tr>
+		<tr><td><em>Skärmdump av yta</em></td><td><kbd>Print Screen</kbd></td><td>Skärmdumpsvyn öppnas och du markerar vad som ska fångas.</td></tr>
+		<tr><td><em>Skärmdump av fönster</em></td><td><kbd>Alt</kbd> + <kbd>Print Screen</kbd></td><td>Fångar det aktiva fönstret direkt. Med <em>Välj fönster</em> (<a href="greenshot://settings?tab=capture">fliken Skärmdump</a>) väljer du i stället fönstret i skärmdumpsvyn.</td></tr>
+		<tr><td><em>Skärmdump av hela skärmen</em></td><td><kbd>Ctrl</kbd> + <kbd>Print Screen</kbd></td><td>Fångar skärmen direkt. Med fler än en bildskärm erbjuder ikonens meny alla bildskärmar eller en av dem.</td></tr>
+		<tr><td><em>Skärmdump av senaste ytan</em></td><td><kbd>Shift</kbd> + <kbd>Print Screen</kbd></td><td>Fångar samma yta som vid din senaste skärmdump igen.</td></tr>
+		<tr><td><em>Öppna bild från urklipp</em></td><td>inget</td><td>Öppnar bilden som finns i urklipp.</td></tr>
+	</table>
+	<p>
+		Menyn har också <em>Skärmdump av fönster från lista</em>, som fångar ett öppet fönster du väljer utan skärmdumpsvyn,
+		<em>Öppna bild från fil</em> och <em>Öppna platsen för senaste skärmdumpen</em>.
+		Du kan ändra kortkommandona i <a href="greenshot://settings?tab=general">inställningarna, fliken Allmänt</a>.
+	</p>
+
+	<a name="capture-screen"></a>
+	<h3>Skärmdumpsvyn</h3>
+	<p>
+		Greenshot tar en bild av alla dina bildskärmar och visar den ovanpå allt annat. Inget ändras medan du markerar,
+		så en öppen meny eller ett verktygstips stannar där det var. Bara den del du markerar fångas. <kbd>Esc</kbd> stänger skärmdumpsvyn
+		utan att fånga något.
+	</p>
+	<p>Ovanpå bilden ser du:</p>
+	<ul>
+		<li><em>markeringen</em> med dess storlek,</li>
+		<li><em>förstoraren</em>, ett förstoringsglas bredvid musen som visar varje pixel så att du kan placera ett hörn exakt,</li>
+		<li>paneler i hörnen: <em>tangenterna</em> (<kbd>F1</kbd>), <em>informationen</em> (<kbd>I</kbd>) och <em>förhandsvisningen</em> av markeringen (<kbd>P</kbd>).
+			De flyttar sig själva ur vägen.</li>
+	</ul>
+	<p class="hint">
+		Tryck på <kbd>F1</kbd> medan du markerar: tangentpanelen visar alltid de tangenter som fungerar just då.
+		Greenshot kommer ihåg när du döljer en panel, <kbd>F1</kbd> eller <kbd>I</kbd> tar tillbaka den.
+	</p>
+
+	<a name="capture-modes"></a>
+	<h3>Yta, fönster, fast storlek och text</h3>
+	<ul>
+		<li><em>Yta</em>: dra en rektangel med musen, när du släpper fångas den. Med tangentbordet: piltangenterna flyttar musen,
+			<kbd>Enter</kbd> startar markeringen och <kbd>Enter</kbd> igen fångar den. Håll ned <kbd>Shift</kbd> för att bara ändra bredden eller bara höjden.</li>
+		<li><em>Fönster</em> (<kbd>Blanksteg</kbd>): fönstret under musen markeras, ett klick eller <kbd>Enter</kbd> fångar det.
+			Greenshot markerar den innersta delen, till exempel ett verktygsfält; flytta till fönstrets ytterkant för att markera hela fönstret.
+			<kbd>Tab</kbd> och <kbd>Shift</kbd> + <kbd>Tab</kbd> markerar nästa eller föregående fönster.</li>
+		<li><em>Fast storlek</em> (<kbd>F</kbd>): en rektangel med exakt storlek, till exempel 1280 × 720, följer musen. <kbd>1</kbd> – <kbd>9</kbd>, <kbd>0</kbd> väljer en storlek,
+			<kbd>C</kbd> byter vilket hörn musen håller i, håll ned <kbd>Alt</kbd> för att placera den utan att den fäster mot fönster. Dina egna storlekar ställs in på
+			<a href="greenshot://settings?tab=capture">fliken Skärmdump</a>, storlekarna från dina senaste skärmdumpar erbjuds också.
+			Med <kbd>S</kbd> skriver du bredd och höjd. En storlek kan också ha en plats, på en skärm eller i ett programs fönster: väljer du den hamnar området där igen.</li>
+		<li><em>Text</em> (<kbd>T</kbd>): Greenshot läser texten på skärmen med textigenkänningen i Windows och ramar in varje rad.
+			Klicka på en rad, eller dra över ord, för att fånga dem. För att få orden som text skickar du skärmdumpen till <em>Windows OCR</em>,
+			som kopierar texten till urklipp. Det kräver att ett igenkänningsspråk är installerat i Windows; språket väljs på
+			<a href="greenshot://settings?tab=capture">fliken Skärmdump</a>, <em>Textigenkänning (OCR)</em>.</li>
+	</ul>
+	<p class="hint">
+		Med QR-kodinsticksprogrammet hittar Greenshot QR-koder på skärmen och ramar in dem. Klicka på en för att kopiera dess innehåll eller öppna dess webbadress.
+	</p>
+
+	<a name="capture-keys"></a>
+	<h3>Tangenter medan du markerar</h3>
+	<table>
+		<tr><th>Tangent</th><th>Vad den gör</th></tr>
+		<tr><td><kbd>Esc</kbd></td><td>Avbryt skärmdumpen</td></tr>
+		<tr><td><kbd>Blanksteg</kbd></td><td>Växla mellan yta och fönster</td></tr>
+		<tr><td><kbd>F</kbd> / <kbd>T</kbd></td><td>Fånga en fast storlek / fånga text</td></tr>
+		<tr><td><kbd>M</kbd></td><td>Visa eller dölj muspekaren i skärmdumpen</td></tr>
+		<tr><td><kbd>L</kbd></td><td>Växla mellan den frysta och den levande skärmen</td></tr>
+		<tr><td><kbd>Z</kbd></td><td>Visa eller dölj förstoraren</td></tr>
+		<tr><td><kbd>F1</kbd> / <kbd>I</kbd> / <kbd>P</kbd></td><td>Visa eller dölj tangenterna / informationen / flytta eller dölj förhandsvisningen</td></tr>
+		<tr><td>Piltangenter</td><td>Flytta musen en pixel, med <kbd>Ctrl</kbd> tio pixlar</td></tr>
+		<tr><td><kbd>Enter</kbd></td><td>Starta eller avsluta markeringen, fånga fönstret</td></tr>
+	</table>
+
+	<a name="capture-live"></a>
+	<h3>Markera utan att frysa skärmen</h3>
+	<p>
+		Stäng av <em>Frys skärmen vid markering</em> på <a href="greenshot://settings?tab=capture">fliken Skärmdump</a>, eller tryck på
+		<kbd>L</kbd> medan du markerar, så markerar du på den levande skärmen: en video fortsätter spelas och skärmdumpen tas när du avslutar
+		markeringen. Textläget och förhandsvisningen kräver den frysta bilden. Öppna menyer stängs oftast när du klickar, så använd den frysta skärmen för dem.
+	</p>
+	<p class="hint">
+		Visas något först efter en stund? Ställ in <em>Fördröjning i millisekunder innan skärmdump</em> på
+		<a href="greenshot://settings?tab=capture">fliken Skärmdump</a>, eller markera på den levande skärmen.
+	</p>
+
+	<a name="destinations"></a>
+	<h2>Vart skärmdumpen tar vägen</h2>
+	<p>
+		Efter skärmdumpen skickar Greenshot den till dina destinationer. Som standard frågar den varje gång med en liten meny.
+		Varje destination där har en fast understruken bokstav, till exempel <kbd>C</kbd> för urklipp och <kbd>S</kbd> för att spara, så att du kan välja den med tangentbordet.
+		Välj dina destinationer på <a href="greenshot://settings?tab=destination">fliken Destination</a>, eller under <em>Snabbinställningar</em> i ikonens meny.
+	</p>
+	<ul>
+		<li><em>Öppna i bildredigeraren</em>: kommentera skärmdumpen först, se <a href="#editor">bildredigeraren</a>.</li>
+		<li><em>Spara direkt</em> använder mappen och filnamnsmönstret från <a href="greenshot://settings?tab=output">fliken Utdata</a>, <em>Spara som</em> frågar efter dem.</li>
+		<li><em>Kopiera till urklipp</em>, <em>Skicka till skrivare</em>, <em>E-mail</em>, <em>Windows share</em> och <em>Windows OCR</em> (kopierar texten i skärmdumpen).</li>
+		<li>Insticksprogram lägger till fler destinationer, till exempel Microsoft Word, Excel, PowerPoint, Outlook och OneNote, PDF, Box, Dropbox, Jira och Confluence.
+			De ställs in på <a href="greenshot://settings?tab=plugins">fliken Insticksprogram</a>, där du också kan stänga av ett insticksprogram.</li>
+	</ul>
+	<p>
+		Kolumnen <em>Tillgängliga</em> på <a href="greenshot://settings?tab=destination">fliken Destination</a> stänger av en destination överallt.
+		Vilka meddelanden du får efter en skärmdump ställs in på <a href="greenshot://settings?tab=capture">fliken Skärmdump</a>, <em>Notifikationer</em>.
+	</p>
+
+	<a name="editor"></a>
+	<h2>Bildredigeraren</h2>
+	<p>
+		Redigeraren lägger till former, text, pilar, framhävningar med mera i en skärmdump, eller döljer det som andra inte ska se.
+		Förutom dina skärmdumpar öppnar den bilder från en fil eller från urklipp (ikonens meny).
+		Allt du ritar förblir ett element som du kan markera, flytta, ändra eller ta bort.
+	</p>
+
+	<a name="editor-tabs"></a>
+	<h3>Flikar</h3>
+	<p>
+		Ett redigerarfönster visar flera bilder som flikar, en ny skärmdump öppnas som en flik i det redigerarfönster du använde senast.
+		<kbd>Ctrl</kbd> + <kbd>Tab</kbd> går till nästa flik och <kbd>Ctrl</kbd> + <kbd>W</kbd> stänger en. Dra en flik till ett annat redigerarfönster,
+		eller klicka på den med höger musknapp för att flytta den till ett nytt fönster. <em>+</em> i flikraden skapar en ny, tom bild.
+		När du stänger ett fönster med osparade bilder frågar Greenshot en gång: <em>Spara alla</em>, <em>Förkasta alla</em> eller avbryt.
+		Vill du hellre ha ett fönster per skärmdump? Stäng av flikarna på <a href="greenshot://settings?tab=editor">fliken Redigerare</a>.
+	</p>
+
+	<a name="editor-tools"></a>
+	<h3>Ritverktyg</h3>
+	<p>
+		Välj ett verktyg till vänster i redigeraren, i menyn <em>Objekt</em> eller med dess tangent, och dra sedan på bilden.
+		Verktygsfältet längst upp visar alternativen för verktyget eller för de markerade elementen, till exempel linjefärg, fyllnadsfärg och tjocklek.
+	</p>
+	<table>
+		<tr><th>Tangent</th><th>Verktyg</th><th>Tangent</th><th>Verktyg</th></tr>
+		<tr><td><kbd>Esc</kbd></td><td>Markeringsverktyg</td><td><kbd>S</kbd></td><td>Pratbubbla</td></tr>
+		<tr><td><kbd>R</kbd></td><td>Rektangel</td><td><kbd>I</kbd></td><td>Räknare (numrerade steg)</td></tr>
+		<tr><td><kbd>E</kbd></td><td>Ellips</td><td><kbd>M</kbd></td><td>Emoji</td></tr>
+		<tr><td><kbd>L</kbd></td><td>Linje</td><td><kbd>H</kbd></td><td>Framhäv</td></tr>
+		<tr><td><kbd>A</kbd></td><td>Pil</td><td><kbd>O</kbd></td><td>Dölj</td></tr>
+		<tr><td><kbd>F</kbd></td><td>Frihand</td><td><kbd>C</kbd></td><td>Beskär</td></tr>
+		<tr><td><kbd>T</kbd></td><td>Text</td><td><kbd>Z</kbd></td><td>Ändra bildens storlek</td></tr>
+	</table>
+	<ul>
+		<li>Håll ned <kbd>Shift</kbd> medan du ritar för en kvadrat eller en cirkel, eller för linjer i steg om 15°; när du ändrar storlek behålls proportionerna.
+			Håll ned <kbd>Ctrl</kbd> för att rita eller ändra storlek från mitten, praktiskt för en ellips runt något.</li>
+		<li>Text: rita textrutan och skriv. Dubbelklicka på en text för att ändra den, <kbd>Enter</kbd> avslutar, <kbd>Shift</kbd> + <kbd>Enter</kbd> börjar en ny rad.</li>
+		<li>Markerade element: piltangenterna flyttar dem (med <kbd>Shift</kbd> tio pixlar), <kbd>Ctrl</kbd> + piltangenterna ändrar storleken,
+			<kbd>Page Up</kbd> / <kbd>Page Down</kbd> flyttar dem en nivå upp eller ned, <kbd>Delete</kbd> tar bort dem, <kbd>Ctrl</kbd> + <kbd>D</kbd> duplicerar dem.
+			Håll ned <kbd>Shift</kbd> och klicka för att markera flera element.</li>
+		<li><kbd>Ctrl</kbd> + <kbd>Z</kbd> ångrar, <kbd>Ctrl</kbd> + <kbd>Y</kbd> gör om.</li>
+	</ul>
+
+	<a name="editor-highlight"></a>
+	<h3>Framhäva och dölja</h3>
+	<p>Rita ytan för framhävning (<kbd>H</kbd>) eller döljning (<kbd>O</kbd>) som en rektangel och välj läget i verktygsfältet:</p>
+	<ul>
+		<li><em>Framhäv text</em> färgar ytan som en överstrykningspenna, <em>Framhäv område</em> gör allt annat mörkare och suddigare,
+			<em>Gråskala</em> gör allt annat grått, <em>Förstora</em> förstorar ytan.</li>
+		<li><em>Pixelering</em> eller <em>Oskärpa</em> döljer lösenord, namn, kontonummer eller ansikten.</li>
+	</ul>
+
+	<a name="editor-crop"></a>
+	<h3>Beskära</h3>
+	<p>
+		Välj beskärningsverktyget (<kbd>C</kbd>) och rita ytan som ska behållas, <kbd>Enter</kbd> bekräftar, <kbd>Esc</kbd> avbryter.
+		Tryck på <kbd>C</kbd> igen, eller använd <em>Beskäringsläge</em> i verktygsfältet, för att byta läge:
+	</p>
+	<ul>
+		<li><em>Beskär vertikalt</em> eller <em>Beskär horisontellt</em> tar bort en remsa ur bilden och fogar ihop resten, till exempel för att utelämna
+			den tomma mitten av en lång sida. <em>Klippkanter</em> väljer hur skarven ser ut: rak, sicksack, vågig, riven eller sömlös.</li>
+		<li><em>Autobeskärning</em> tar bort en enfärgad kant runt bilden.</li>
+	</ul>
+
+	<a name="editor-effects"></a>
+	<h3>Effekter, rotera och ändra storlek</h3>
+	<table>
+		<tr><th>Tangenter</th><th>Vad de gör</th></tr>
+		<tr><td><kbd>Ctrl</kbd> + <kbd>Q</kbd></td><td>Skugga</td></tr>
+		<tr><td><kbd>Ctrl</kbd> + <kbd>B</kbd></td><td>Ram</td></tr>
+		<tr><td><kbd>Ctrl</kbd> + <kbd>T</kbd></td><td>Riven kant</td></tr>
+		<tr><td><kbd>Ctrl</kbd> + <kbd>G</kbd> / <kbd>Ctrl</kbd> + <kbd>I</kbd></td><td>Gråskala / invertera, till exempel för att spara bläck vid utskrift</td></tr>
+		<tr><td><kbd>Ctrl</kbd> + <kbd>,</kbd> / <kbd>Ctrl</kbd> + <kbd>.</kbd></td><td>Rotera moturs / medurs</td></tr>
+		<tr><td><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>+</kbd> / <kbd>-</kbd></td><td>Gör arbetsytan större / mindre</td></tr>
+		<tr><td><kbd>Ctrl</kbd> + <kbd>+</kbd> / <kbd>-</kbd>, <kbd>Ctrl</kbd> + <kbd>0</kbd>, <kbd>Ctrl</kbd> + <kbd>9</kbd></td><td>Zooma in / ut, verklig storlek, bästa anpassning</td></tr>
+	</table>
+	<p>
+		En riven kant förblir ett element som du kan ändra; <em>Tillämpa på bilden</em> i verktygsfältet gör den till en del av bilden.
+	</p>
+
+	<a name="editor-reuse"></a>
+	<h3>Lägga till bilder och återanvända element</h3>
+	<ul>
+		<li>Dra en bildfil till redigeraren eller klistra in en bild med <kbd>Ctrl</kbd> + <kbd>V</kbd>. <em>Infoga fönster</em> i menyn <em>Redigera</em> lägger till en skärmdump av ett annat öppet fönster.</li>
+		<li>Använd samma element på många skärmdumpar: <em>Spara objekt till fil</em> i menyn <em>Objekt</em>, och <em>Ladda in objekt från fil</em> på nästa skärmdump.</li>
+		<li>Spara som en <code>.greenshot</code>-fil för att alla element ska förbli redigerbara så att du kan fortsätta senare.</li>
+	</ul>
+
+	<a name="editor-export"></a>
+	<h3>Spara och exportera</h3>
+	<table>
+		<tr><th>Tangenter</th><th>Vad de gör</th></tr>
+		<tr><td><kbd>Ctrl</kbd> + <kbd>S</kbd></td><td><em>Spara</em>, i mappen från <a href="greenshot://settings?tab=output">fliken Utdata</a></td></tr>
+		<tr><td><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>S</kbd></td><td><em>Spara som...</em>: välj mapp, namn och bildformat</td></tr>
+		<tr><td><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>C</kbd></td><td><em>Kopiera bilden till urklipp</em></td></tr>
+		<tr><td><kbd>Ctrl</kbd> + <kbd>P</kbd></td><td><em>Skriv ut</em></td></tr>
+		<tr><td><kbd>Ctrl</kbd> + <kbd>E</kbd></td><td><em>E-post</em>: ett nytt meddelande med bilden bifogad</td></tr>
+	</table>
+	<p>
+		Menyn <em>Arkiv</em> och verktygsfältet längst upp listar alla dina destinationer, även de från insticksprogram.
+		Efter att du har sparat kan du klicka på statusfältet längst ned med höger musknapp för att kopiera sökvägen till filen eller öppna dess mapp.
+	</p>
+
+	<a name="recipes"></a>
+	<h2>Automatiska steg och recept</h2>
+	<p>
+		Recept gör saker med dina skärmdumpar automatiskt, till exempel lägger till en ram på varje skärmdump, eller sparar och laddar upp den i ett svep.
+		<em>Snabbinställningar</em> &gt; <em>Automatiska steg</em> i ikonens meny slår på eller av de färdiga stegen,
+		<em>Fler…</em> öppnar deras inställningar på <a href="greenshot://settings?tab=recipes">fliken Recept</a>.
+		Menyn <em>Recept</em> för ikonen startar dina recept och öppnar <a href="greenshot://recipe-manager">Recepthanterare</a> och Recipe Editor.
+		Recepten följer med insticksprogrammet Recipe Editor.
+	</p>
+
+	<a name="settings"></a>
+	<h2>Inställningarna</h2>
+	<p>Öppna inställningarna med <em>Inställningar...</em> i ikonens meny, eller med länkarna nedan.</p>
+	<ul>
+		<li><a href="greenshot://settings?tab=general">Allmänt</a>: språk, färger (ljust, mörkt eller som Windows), ikonstorlek,
+			<em>Starta Greenshot när datorn startas</em>, kortkommandona, proxyn och hur ofta Greenshot söker efter uppdateringar.</li>
+		<li><a href="greenshot://settings?tab=capture">Skärmdump</a>: fånga muspekaren, kameraljud, förstorare, frysa skärmen,
+			meddelanden, fördröjningen före en skärmdump, dina fasta storlekar, interaktiv fönsterskärmdump och språket för textigenkänningen.</li>
+		<li><a href="greenshot://settings?tab=output">Utdata</a>: mappen och filnamnsmönstret för att spara (klicka på <em>?</em> för platshållarna,
+			till exempel <code>${YYYY}-${MM}-${DD}</code> eller <code>${title}</code>; ett <code>\</code> i mönstret skapar mappar), bildformatet och JPEG-kvaliteten.</li>
+		<li><a href="greenshot://settings?tab=destination">Destination</a>: vad som händer efter en skärmdump, se <a href="#destinations">vart skärmdumpen tar vägen</a>.</li>
+		<li><a href="greenshot://settings?tab=editor">Redigerare</a>: flikar, storleken på redigerarfönstret, frågan om att spara när du stänger det, och storlek och färg för en ny bild.</li>
+		<li><a href="greenshot://settings?tab=printer">Utskrift</a>: anpassa bilden till sidan, rotera eller centrera den, skriv ut i färg, gråskala eller inverterat, och en sidfot med datum och tid.</li>
+		<li><a href="greenshot://settings?tab=plugins">Insticksprogram</a>: slå på eller av insticksprogram och konfigurera dem. Ändringar gäller vid nästa start av Greenshot.</li>
+		<li><a href="greenshot://settings?tab=expert">Expert</a>: inställningar för specialfall, till exempel fjärrskrivbord, DirectX-skärmdump (krävs för HDR-skärmar), minne och hastighet,
+			och urklippsformaten. Ändra dem bara om du vet vad de gör.</li>
+	</ul>
+	<p class="hint">
+		Greenshot sparar sina inställningar i <code>greenshot.ini</code>, i <code>%APPDATA%\Greenshot</code> (den portabla versionen har den bredvid Greenshot.exe).
+		<a href="greenshot://self-service?section=files">Filer och konfiguration</a> i Självbetjäning visar var den finns.
+	</p>
+
+	<a name="troubleshooting"></a>
+	<h2>När något inte fungerar</h2>
+	<p>
+		Självbetjäning kontrollerar Greenshot och åtgärdar de flesta problem. Öppna det med <em>Om Greenshot</em> i ikonens meny och sedan <em>Självbetjäning</em>,
+		eller gå direkt till rätt avsnitt:
+	</p>
+	<ul>
+		<li><kbd>Print Screen</kbd> gör ingenting eller öppnar något annat: <a href="greenshot://self-service?section=hotkeys">Kortkommandon och konflikter</a>
+			visar om OneDrive eller Skärmklippverktyget har tagit tangenten, och ger den tillbaka till Greenshot.</li>
+		<li>Hittar du inte dina skärmdumpar: <a href="greenshot://self-service?section=files">Filer och konfiguration</a> visar var Greenshot sparar dem.</li>
+		<li>Kopiering till urklipp misslyckas: <a href="greenshot://self-service?section=clipboard">Diagnostik av urklipp</a> hittar programmet som blockerar urklipp.</li>
+		<li>Greenshot kraschar eller ett insticksprogram saknas efter en uppdatering: <a href="greenshot://self-service?section=checksum">Installationens integritet</a> kontrollerar de installerade filerna.</li>
+		<li>Rapportera ett problem: <em>Kopiera systeminfo</em> i <a href="greenshot://self-service?section=system">System och maskinvara</a> och
+			<a href="greenshot://log?search=ERROR">felen i loggen</a> hjälper oss att hjälpa dig. Rapportera problem på
+			<a target="_blank" href="https://github.com/greenshot/greenshot/issues">github.com/greenshot/greenshot/issues</a>.</li>
+	</ul>
+
+	<a name="help"></a>
+	<h2>Vill du hjälpa till?</h2>
+
+	<a name="help-donate"></a>
+	<h3>Överväg en donation</h3>
+	<p>
+		Vi lägger ner mycket arbete på Greenshot för att erbjuda bra programvara gratis och med öppen källkod. Om den gör dig mer produktiv,
+		sparar tid och pengar åt dig eller ditt företag, eller om du helt enkelt gillar Greenshot: överväg gärna att stödja oss.
+		Se <a target="_blank" href="https://getgreenshot.org/support/">https://getgreenshot.org/support/</a> för hur du kan hjälpa till.
+	</p>
+
+	<a name="help-spread"></a>
+	<h3>Sprid ordet</h3>
+	<p>
+		Om du gillar Greenshot, berätta om det för dina vänner och kollegor. Betygsätt Greenshot på programvaruportaler eller länka till vår webbplats från din blogg eller webbplats.
+	</p>
+	<p>
+		Ge Greenshot en stjärna på <a target="_blank" href="https://github.com/greenshot/greenshot">GitHub</a>, då hittar andra det lättare:
+		<br><iframe src="https://ghbtns.com/github-btn.html?user=greenshot&amp;repo=greenshot&amp;type=star&amp;count=true&amp;size=large" frameborder="0" width="170" height="30" title="GitHub"></iframe>
+	</p>
+
+	</body>
+</html>
