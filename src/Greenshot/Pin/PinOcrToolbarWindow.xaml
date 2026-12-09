@@ -1,0 +1,23 @@
+<Window x:Class="Greenshot.Pin.PinOcrToolbarWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ocr="clr-namespace:Greenshot.Ocr"
+        Title="LumeShot Pin OCR Toolbar"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        ResizeMode="NoResize"
+        SizeToContent="WidthAndHeight"
+        ShowInTaskbar="False"
+        ShowActivated="False"
+        Topmost="True"
+        WindowStartupLocation="Manual"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="False"
+        RenderOptions.EdgeMode="Unspecified"
+        TextOptions.TextFormattingMode="Ideal"
+        TextOptions.TextRenderingMode="Grayscale">
+    <Grid Margin="18,12,18,20">
+        <ocr:OcrActionToolbar x:Name="Toolbar" />
+    </Grid>
+</Window>

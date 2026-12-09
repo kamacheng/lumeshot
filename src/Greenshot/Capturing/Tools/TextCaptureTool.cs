@@ -32,22 +32,38 @@ using Dapplo.Windows.Common.Structs;
 using Dapplo.Windows.User32;
 using Greenshot.Base.Core;
 using Greenshot.Base.Interfaces.Capture;
-using Greenshot.Base.Languages;
-using Greenshot.Base.Threading;
-using CaptureMode = Greenshot.Base.Interfaces.CaptureMode;
 using Greenshot.Base.Interfaces.Ocr;
 using Greenshot.Base.Interfaces.Plugin;
+using Greenshot.Base.Languages;
+using Greenshot.Base.Threading;
+using Greenshot.Ocr;
+using CaptureMode = Greenshot.Base.Interfaces.CaptureMode;
 
 namespace Greenshot.Capturing.Tools
 {
     /// <summary>
-    /// Select text: the text lines of the OCR are shown, a click selects a line, a drag the words in the rectangle
+    /// Interactive cumulative OCR text selector for CaptureWindow (T mode).
+    /// Shares the exact same selection state machine and 3-state vector renderer as ImagePinWindow:
+    /// - Single-click text box: toggle whole line (effortless skip-line multi-select, no Ctrl needed)
+    /// - Double-click text box: instant copy that line &amp; exit
+    /// - Drag across lines / from blank space: whole-line marquee batch add (Shift+drag for multi-line word level)
+    /// - Horizontal drag inside a single text box: intra-line word/character sweeping
+    /// - Click empty space: clear selection
     /// </summary>
-    public class TextCaptureTool : RegionCaptureTool
+    public class TextCaptureTool : CaptureTool
     {
         private static readonly TimeSpan OcrHintDelay = TimeSpan.FromMilliseconds(300);
+
+        private readonly OcrSelectionModel _model = new OcrSelectionModel();
         private IOcrLineFeature _hoveredLine;
+        private IOcrLineFeature _dragAnchorLine;
+        private bool _isDragging;
+        private bool _doubleClickHandled;
+        private Point _dragStart;
+        private Rect _dragRect = Rect.Empty;
+
         private Task _pendingOcr;
+        private bool _isRecognizing;
         private bool _showOcrHint;
         private readonly System.Diagnostics.Stopwatch _ocrHintTime = new();
         private DispatcherTimer _ocrHintTimer;
@@ -56,10 +72,44 @@ namespace Greenshot.Capturing.Tools
         private int _ocrParts;
         private int _ocrPartsRead;
 
+        public TextCaptureTool()
+        {
+            _model.SelectionChanged += () =>
+            {
+                if (Host?.ActiveTool == this)
+                {
+                    Host.RedrawForeground();
+                    StateChanged?.Invoke();
+                }
+            };
+        }
+
         public override CaptureMode Mode => CaptureMode.Text;
 
         /// <summary>
-        /// T switches to this tool from every other tool, Enter (from the region tool) selects while it is active
+        /// Keep T mode uncluttered: no circular magnifier chasing the cursor over text lines.
+        /// </summary>
+        public override bool ShowsZoomer => false;
+
+        /// <summary>
+        /// Keep T mode clean: text boxes themselves act as direct targets.
+        /// </summary>
+        public override bool ShowsCrosshair => false;
+
+        public OcrSelectionModel Model => _model;
+
+        public IOcrLineFeature HoveredLine => _hoveredLine;
+
+        public bool IsDragging => _isDragging;
+
+        public bool IsRecognizing => _isRecognizing;
+
+        public event Action StateChanged;
+
+        public event Action<string> QuickCopyLineRequested;
+
+        /// <summary>
+        /// T switches to this tool from every other tool.
         /// </summary>
         public override void Attach(ICaptureToolHost host)
         {
@@ -70,7 +120,17 @@ namespace Greenshot.Capturing.Tools
         public override void Activate(ICaptureToolHost host)
         {
             base.Activate(host);
+            host.HideSelection();
+            host.ClearLabels();
             _hoveredLine = null;
+            _dragAnchorLine = null;
+            _isDragging = false;
+            _doubleClickHandled = false;
+            _dragRect = Rect.Empty;
+            _model.SyncLines(GetOcrLines());
+            _isRecognizing = _model.LineCount == 0;
+            StateChanged?.Invoke();
+
             // After the window is shown, the OCR can take a moment
             _ = Dispatcher.CurrentDispatcher.BeginInvoke(new Action(EnsureOcr), DispatcherPriority.ContextIdle);
         }
@@ -78,16 +138,124 @@ namespace Greenshot.Capturing.Tools
         public override void Deactivate()
         {
             HideOcrHint();
+            _isRecognizing = false;
+            _isDragging = false;
+            _doubleClickHandled = false;
+            _hoveredLine = null;
+            _dragAnchorLine = null;
+            _dragRect = Rect.Empty;
+            _model.ClearSelection();
             base.Deactivate();
+        }
+
+        public void SyncModelFromFeatures()
+        {
+            if (Host == null) return;
+            _model.SyncLines(GetOcrLines());
+            if (Host.ActiveTool == this)
+            {
+                if (!_isDragging)
+                {
+                    _hoveredLine = _model.FindLineAt(ToPoint(Host.CursorPosition));
+                }
+                if (_model.LineCount > 0 && (_pendingOcr == null || _pendingOcr.IsCompleted))
+                {
+                    _isRecognizing = false;
+                }
+                StateChanged?.Invoke();
+            }
+        }
+
+        public NativeRect GetSelectionBoundsOrFallback()
+        {
+            double minX = double.PositiveInfinity;
+            double minY = double.PositiveInfinity;
+            double maxX = double.NegativeInfinity;
+            double maxY = double.NegativeInfinity;
+
+            bool anySelected = _model.HasSelection;
+            var lines = _model.Lines;
+            for (int i = 0; i < lines.Count; i++)
+            {
+                var line = lines[i];
+                if (anySelected && !_model.IsLineSelected(line)) continue;
+                var b = line.Bounds;
+                if (b.Width <= 0 || b.Height <= 0) continue;
+                minX = Math.Min(minX, b.X);
+                minY = Math.Min(minY, b.Y);
+                maxX = Math.Max(maxX, b.Right);
+                maxY = Math.Max(maxY, b.Bottom);
+            }
+
+            if (double.IsInfinity(minX) || maxX <= minX || maxY <= minY)
+            {
+                return new NativeRect(0, 0, 1, 1);
+            }
+
+            int maxW = Math.Max(1, Host?.ScreenBounds.Width ?? (int)Math.Ceiling(maxX));
+            int maxH = Math.Max(1, Host?.ScreenBounds.Height ?? (int)Math.Ceiling(maxY));
+            int x = Math.Max(0, Math.Min(maxW - 1, (int)Math.Floor(minX)));
+            int y = Math.Max(0, Math.Min(maxH - 1, (int)Math.Floor(minY)));
+            int w = Math.Max(1, Math.Min(maxW - x, (int)Math.Ceiling(maxX) - x));
+            int h = Math.Max(1, Math.Min(maxH - y, (int)Math.Ceiling(maxY) - y));
+            return new NativeRect(x, y, w, h);
+        }
+
+        public bool HandleMouseDown(int clickCount)
+        {
+            if (_model.LineCount == 0)
+            {
+                return false;
+            }
+
+            var pt = ToPoint(Host.CursorPosition);
+
+            // Double-click any text box -> instant copy that single line & exit
+            if (clickCount == 2)
+            {
+                var clickedLine = _model.FindLineAt(pt);
+                if (clickedLine != null)
+                {
+                    _doubleClickHandled = true;
+                    string singleText = _model.BuildSingleLineText(clickedLine);
+                    if (!string.IsNullOrWhiteSpace(singleText))
+                    {
+                        QuickCopyLineRequested?.Invoke(singleText);
+                        return true;
+                    }
+                }
+            }
+
+            _doubleClickHandled = false;
+            _dragStart = pt;
+            _dragAnchorLine = _model.FindLineAt(pt);
+            _dragRect = new Rect(pt, pt);
+            _isDragging = true;
+            Host.RedrawForeground();
+            return false;
+        }
+
+        public override void OnMouseDown()
+        {
+            HandleMouseDown(1);
         }
 
         public override void OnMouseMove()
         {
-            base.OnMouseMove();
-            var hoveredLine = IsSelecting ? null : FindOcrLine(Host.CursorPosition);
-            // While selecting the highlighted words change with every move
-            // The OCR hint follows the cursor
-            bool redraw = IsSelecting || _showOcrHint || hoveredLine != _hoveredLine;
+            var cur = ToPoint(Host.CursorPosition);
+            if (_isDragging)
+            {
+                _dragRect = new Rect(
+                    Math.Min(_dragStart.X, cur.X),
+                    Math.Min(_dragStart.Y, cur.Y),
+                    Math.Abs(cur.X - _dragStart.X),
+                    Math.Abs(cur.Y - _dragStart.Y));
+                Host.RedrawForeground();
+                return;
+            }
+
+            var hoveredLine = _model.FindLineAt(cur);
+            bool redraw = _showOcrHint || !ReferenceEquals(hoveredLine, _hoveredLine);
             _hoveredLine = hoveredLine;
             if (redraw)
             {
@@ -95,28 +263,50 @@ namespace Greenshot.Capturing.Tools
             }
         }
 
-        protected override bool OnClick()
+        public override void OnMouseUp()
         {
-            if (FindOcrLine(Host.CursorPosition) is not { } clickedLine)
+            if (_doubleClickHandled)
             {
-                return false;
+                _doubleClickHandled = false;
+                return;
             }
-            // A click on a single line selects it. The rectangle around the line also touches the words of the lines next to it (the
-            // boxes of the detection are larger than the text, rotated text even more): only the clicked line is kept, so its text is
-            // what was selected
-            var features = Host.Capture.CaptureDetails.Features;
-            lock (features)
+            if (!_isDragging)
             {
-                features.RemoveAll(feature => feature is IOcrLineFeature && feature != clickedLine);
+                return;
             }
-            AcceptSelection(clickedLine.Bounds);
-            return true;
-        }
 
-        protected override void AcceptSelection(NativeRect rect)
-        {
-            Host.Capture.CaptureDetails.CaptureMode = CaptureMode.Text;
-            base.AcceptSelection(rect);
+            _isDragging = false;
+            var end = ToPoint(Host.CursorPosition);
+            var dragged = new Rect(
+                Math.Min(_dragStart.X, end.X),
+                Math.Min(_dragStart.Y, end.Y),
+                Math.Abs(end.X - _dragStart.X),
+                Math.Abs(end.Y - _dragStart.Y));
+            _dragRect = Rect.Empty;
+            var anchor = _dragAnchorLine;
+            _dragAnchorLine = null;
+
+            if (dragged.Width >= 4 || dragged.Height >= 4)
+            {
+                bool shiftHeld = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
+                if (!_model.CommitDrag(dragged, anchor, shiftHeld))
+                {
+                    Host.RedrawForeground();
+                }
+                return;
+            }
+
+            // Single click: toggle whole line (cumulative skip-line selection), or click empty space to clear selection
+            var clickedLine = _model.FindLineAt(end);
+            if (clickedLine != null)
+            {
+                _model.ToggleLine(clickedLine);
+            }
+            else
+            {
+                _model.ClearSelection();
+            }
+            Host.RedrawForeground();
         }
 
         /// <summary>
@@ -124,79 +314,28 @@ namespace Greenshot.Capturing.Tools
         /// </summary>
         public override void DrawBackground(DrawingContext drawingContext)
         {
-            var linePen = new Pen((Brush)Host.FindResource("OcrLineBrush"), 1);
-            linePen.Freeze();
-            // Text read from the application has its own color, so it's clear where a text comes from
-            var applicationTextPen = new Pen((Brush)Host.FindResource("ApplicationTextLineBrush"), 1);
-            applicationTextPen.Freeze();
-            foreach (var line in GetOcrLines())
-            {
-                var lineBox = line.Box;
-                if (lineBox.IsEmpty)
-                {
-                    continue;
-                }
-                // The outline on the pixel grid for horizontal text, on the text for rotated text
-                var outline = lineBox.IsRotated ? lineBox.Unrotated : new Rect(line.Bounds.X + 0.5, line.Bounds.Y + 0.5, line.Bounds.Width, line.Bounds.Height);
-                var pen = line.Source == TextSource.UiAutomation ? applicationTextPen : linePen;
-                DrawRotated(drawingContext, lineBox, () => drawingContext.DrawRectangle(null, pen, outline));
-            }
+            OcrSelectionRenderer.DrawBackgroundLines(drawingContext, _model, 1.0);
         }
 
         /// <summary>
-        /// The hovered line or the selected words highlighted, and the OCR hint: only these follow the mouse
+        /// The committed amber selections, hovered line or live drag preview, and the OCR busy hint
         /// </summary>
         public override void Draw(DrawingContext drawingContext)
         {
-            var highlightBrush = (Brush)Host.FindResource("OcrHighlightBrush");
             if (_showOcrHint)
             {
                 DrawOcrHint(drawingContext);
             }
-            if (IsSelecting)
-            {
-                // Highlight the words which are selected
-                foreach (var line in GetOcrLines())
-                {
-                    var lineBox = line.Box;
-                    if (lineBox.IsEmpty || !lineBox.IntersectsWith(Selection))
-                    {
-                        continue;
-                    }
-                    foreach (var word in line.Words)
-                    {
-                        var wordBox = word.Box;
-                        if (wordBox.IntersectsWith(Selection))
-                        {
-                            DrawRotated(drawingContext, wordBox, () => drawingContext.DrawRectangle(highlightBrush, null, wordBox.Unrotated));
-                        }
-                    }
-                }
-            }
-            else if (_hoveredLine != null && !_hoveredLine.Box.IsEmpty)
-            {
-                var lineBox = _hoveredLine.Box;
-                DrawRotated(drawingContext, lineBox, () => drawingContext.DrawRectangle(highlightBrush, null, lineBox.Unrotated));
-            }
-        }
-
-        /// <summary>
-        /// Draw the unrotated rectangle of the box turned to where the text is
-        /// </summary>
-        private static void DrawRotated(DrawingContext drawingContext, OcrBox box, Action draw)
-        {
-            if (!box.IsRotated)
-            {
-                draw();
-                return;
-            }
-            drawingContext.PushTransform(new RotateTransform(box.Angle, box.Center.X, box.Center.Y));
-            draw();
-            drawingContext.Pop();
+            bool shiftHeld = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
+            OcrSelectionRenderer.DrawInteractiveState(drawingContext, _model, _hoveredLine, _isDragging, _dragRect, _dragAnchorLine, shiftHeld, 1.0);
         }
 
         private List<IOcrLineFeature> GetOcrLines()
         {
+            if (Host?.Capture?.CaptureDetails == null)
+            {
+                return new List<IOcrLineFeature>();
+            }
             var features = Host.Capture.CaptureDetails.Features;
             lock (features)
             {
@@ -204,14 +343,7 @@ namespace Greenshot.Capturing.Tools
             }
         }
 
-        /// <summary>
-        /// The line under the pixel: on the rotated text, not only in the rectangle around it
-        /// </summary>
-        private IOcrLineFeature FindOcrLine(NativePoint location)
-        {
-            var center = new Point(location.X + 0.5, location.Y + 0.5);
-            return GetOcrLines().FirstOrDefault(line => line.Box.Contains(center));
-        }
+        private static Point ToPoint(NativePoint location) => new Point(location.X + 0.5, location.Y + 0.5);
 
         /// <summary>
         /// Start the OCR when it didn't run yet: the text read from the applications (UI Automation) leaves parts of the capture
@@ -219,7 +351,7 @@ namespace Greenshot.Capturing.Tools
         /// </summary>
         private void EnsureOcr()
         {
-            if (Host.ActiveTool != this)
+            if (Host?.ActiveTool != this)
             {
                 return;
             }
@@ -230,12 +362,22 @@ namespace Greenshot.Capturing.Tools
             {
                 if (processingTask != null && !processingTask.IsCompleted)
                 {
-                    // Still reading in the background (the application text, the OCR), the features changed event redraws when finished
+                    _isRecognizing = true;
+                    StateChanged?.Invoke();
                     ShowOcrHintAsync(processingTask).FireAndLog("Showing the OCR hint");
+                }
+                else
+                {
+                    _isRecognizing = false;
+                    _model.SyncLines(GetOcrLines());
+                    Host.Redraw();
+                    StateChanged?.Invoke();
                 }
                 return;
             }
             // Started on the UI thread: the lines of each screen are merged and the window redrawn there
+            _isRecognizing = true;
+            StateChanged?.Invoke();
             var ocrTask = RunOcrAsync(ocrProvider);
             captureDetails.ProcessingTask = processingTask != null ? Task.WhenAll(processingTask, ocrTask) : ocrTask;
             ShowOcrHintAsync(ocrTask).FireAndLog("Showing the OCR hint");
@@ -246,19 +388,37 @@ namespace Greenshot.Capturing.Tools
         /// </summary>
         private async Task ShowOcrHintAsync(Task ocr)
         {
+            var uiDispatcher = Dispatcher.CurrentDispatcher;
             _pendingOcr = ocr;
             var delay = Task.Delay(OcrHintDelay);
-            if (await Task.WhenAny(ocr, delay).ConfigureAwait(true) == delay && _pendingOcr == ocr && Host?.ActiveTool == this)
+            var first = await Task.WhenAny(ocr, delay).ConfigureAwait(false);
+            if (first == delay)
             {
-                _showOcrHint = true;
-                StartOcrHintAnimation();
+                await uiDispatcher.InvokeAsync(() =>
+                {
+                    if (_pendingOcr == ocr && Host?.ActiveTool == this)
+                    {
+                        _showOcrHint = true;
+                        StartOcrHintAnimation();
+                    }
+                });
             }
             // Failures are handled where the OCR runs, here only its end counts
-            await Task.WhenAny(ocr).ConfigureAwait(true);
-            if (_pendingOcr == ocr)
+            await Task.WhenAny(ocr).ConfigureAwait(false);
+            await uiDispatcher.InvokeAsync(() =>
             {
-                HideOcrHint();
-            }
+                if (_pendingOcr == ocr)
+                {
+                    _isRecognizing = false;
+                    HideOcrHint();
+                    if (Host?.ActiveTool == this)
+                    {
+                        _model.SyncLines(GetOcrLines());
+                        Host.Redraw();
+                        StateChanged?.Invoke();
+                    }
+                }
+            });
         }
 
         private void HideOcrHint()
@@ -340,47 +500,62 @@ namespace Greenshot.Capturing.Tools
         /// </summary>
         private async Task RunOcrAsync(IOcrProvider ocrProvider)
         {
+            var uiDispatcher = Dispatcher.CurrentDispatcher;
             var capture = Host.Capture;
             var captureDetails = capture.CaptureDetails;
             var cropAreaWhenFound = captureDetails.CropArea;
             var parts = ScreensToRead(capture.Image.Width, capture.Image.Height);
             _ocrParts = parts.Count;
             _ocrPartsRead = 0;
-            // Created on the UI thread, so each part is added there; all of them before the await below continues (both are posted in order)
-#pragma warning disable RS0030 // R9: UI code, the text capture tool runs on the UI thread, so the reports go there
+            // Always marshal UI updates explicitly to uiDispatcher (safe even without SynchronizationContext)
+#pragma warning disable RS0030 // R9: UI code, marshaled explicitly onto uiDispatcher
             var partRead = new Progress<IReadOnlyList<IOcrLineFeature>>(lines =>
             {
-                _ocrPartsRead++;
-                if (lines.Count > 0)
+                _ = uiDispatcher.InvokeAsync(() =>
                 {
-                    // Cropped to the selection in the meantime: the lines are moved with it
-                    OcrLines.AddRecognized(captureDetails, lines, cropAreaWhenFound);
-                    if (captureDetails is CaptureDetails concreteDetails)
+                    _ocrPartsRead++;
+                    if (lines.Count > 0)
                     {
-                        concreteDetails.NotifyFeaturesChanged();
+                        // Cropped to the selection in the meantime: the lines are moved with it
+                        OcrLines.AddRecognized(captureDetails, lines, cropAreaWhenFound);
+                        if (captureDetails is CaptureDetails concreteDetails)
+                        {
+                            concreteDetails.NotifyFeaturesChanged();
+                        }
                     }
-                }
-                if (Host?.ActiveTool != this)
-                {
-                    return;
-                }
-                // The line under the cursor can be there now, without a move of the mouse
-                if (!IsSelecting)
-                {
-                    _hoveredLine = FindOcrLine(Host.CursorPosition);
-                }
-                Host.Redraw();
+                    if (Host?.ActiveTool != this)
+                    {
+                        return;
+                    }
+                    _model.SyncLines(GetOcrLines());
+                    // The line under the cursor can be there now, without a move of the mouse
+                    if (!_isDragging)
+                    {
+                        _hoveredLine = _model.FindLineAt(ToPoint(Host.CursorPosition));
+                    }
+                    Host.Redraw();
+                    StateChanged?.Invoke();
+                });
             });
 #pragma warning restore RS0030
             try
             {
-                await ocrProvider.DoOcrAsync(capture.Image, parts, partRead, () => ApplicationTextAreas(captureDetails, cropAreaWhenFound)).ConfigureAwait(true);
+                await ocrProvider.DoOcrAsync(capture.Image, parts, partRead, () => ApplicationTextAreas(captureDetails, cropAreaWhenFound)).ConfigureAwait(false);
             }
             finally
             {
                 _ocrParts = 0;
+                _isRecognizing = false;
             }
-            Host?.Redraw();
+            await uiDispatcher.InvokeAsync(() =>
+            {
+                if (Host?.ActiveTool == this)
+                {
+                    _model.SyncLines(GetOcrLines());
+                    Host.Redraw();
+                    StateChanged?.Invoke();
+                }
+            });
         }
 
         /// <summary>

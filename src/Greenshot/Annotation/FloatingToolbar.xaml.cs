@@ -37,6 +37,7 @@ namespace Greenshot.Annotation
         public event Action CopyRequested;
         public event Action SaveRequested;
         public event Action PinRequested;
+        public event Action OcrRequested;
         public event Action CancelRequested;
         public event Action LayoutMetricsChanged;
 
@@ -480,6 +481,7 @@ namespace Greenshot.Annotation
 
         private void OnUndoClick(object sender, RoutedEventArgs e) => _canvas?.Undo();
         private void OnRedoClick(object sender, RoutedEventArgs e) => _canvas?.Redo();
+        private void OnOcrClick(object sender, RoutedEventArgs e) => OcrRequested?.Invoke();
         private void OnPinClick(object sender, RoutedEventArgs e) => PinRequested?.Invoke();
         private void OnSaveClick(object sender, RoutedEventArgs e) => SaveRequested?.Invoke();
         private void OnCancelClick(object sender, RoutedEventArgs e) => CancelRequested?.Invoke();

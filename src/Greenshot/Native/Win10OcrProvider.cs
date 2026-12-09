@@ -236,7 +236,7 @@ namespace Greenshot.Plugin.Win10
                 var words = ocrLine.Words
                     .Select(ocrWord => new OcrWordInfo(ocrWord.Text, OcrBox.FromRect(ocrImage.ToImageRect(ocrWord.BoundingRect), angle, rotationCenter)))
                     .ToList();
-                var text = withoutSpaces ? string.Concat(words.Select(word => word.Text)) : ocrLine.Text;
+                var text = withoutSpaces ? OcrLines.JoinWords(words.Select(word => word.Text)) : ocrLine.Text;
                 // Windows OCR has no score; the box of the line is the one around its words
                 var line = new DetectedOcrLine(default(OcrBox), text, words);
                 if (!line.Box.IsEmpty)

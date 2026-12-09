@@ -349,7 +349,7 @@ namespace Greenshot.Shell
         }
 
         /// <summary>
-        /// Create only the clean personal destinations for LumeShot (legacy WinForms Editor, Printer, Email, OCR, Share removed)
+        /// Create only the clean personal destinations for LumeShot (Clipboard, File, Pin/Viewer, Picker, and offline Windows OCR)
         /// </summary>
         private static void RegisterInternalDestinations()
         {
@@ -359,7 +359,8 @@ namespace Greenshot.Shell
                 new FileDestination(),
                 new FileWithDialogDestination(),
                 new ViewerDestination(),
-                new PickerDestination()
+                new PickerDestination(),
+                new Win10OcrDestination()
             };
 
             // Also when only the configuration excludes it, so the settings can switch it on again

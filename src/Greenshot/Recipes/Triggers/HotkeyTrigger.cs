@@ -81,13 +81,18 @@ namespace Greenshot.Recipes.Triggers
                     // 2) Otherwise pin clipboard image / image file / plain text (frosted-glass note card).
                     if (string.Equals(TargetRecipeId, RecipeManager.RecipeIdClipboard, System.StringComparison.OrdinalIgnoreCase))
                     {
-                        var activeCapture = CaptureWindow.ActiveEditingInstance;
+                        var activeCapture = CaptureWindow.ActiveEditingInstance ?? CaptureWindow.ActiveOpenInstance;
                         if (activeCapture != null && activeCapture.TryTriggerPinFromHotkey())
                         {
                             return;
                         }
                         // Never pop a clipboard pin on top of an active capture overlay while selecting
                         if (CaptureWindow.IsAnyOpen)
+                        {
+                            return;
+                        }
+                        // If a pinned screenshot is actively in OCR selection mode (T), F3 pins the selected OCR text as a frosted-glass note card
+                        if (ImagePinWindow.TryTriggerActiveOcrPinText())
                         {
                             return;
                         }

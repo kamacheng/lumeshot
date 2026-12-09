@@ -607,6 +607,7 @@ namespace Greenshot.Capturing.Views
             RegisterWindowKeys();
             AttachTools();
             _activeTool.Activate(this);
+            OnActiveToolChangedForLumeShot();
             CreateOverlays();
 
             _capture.CaptureDetails.FeaturesChanged += OnFeaturesChanged;
@@ -857,6 +858,8 @@ namespace Greenshot.Capturing.Views
         private IList<ICaptureTool> CreateTools()
         {
             var tools = new List<ICaptureTool> { _regionTool, _windowTool };
+            // T switches to offline Windows OCR text selection (freezes live screen automatically via SwitchTool)
+            tools.Add(new TextCaptureTool());
             foreach (var provider in SimpleServiceProvider.Current.GetAllInstances<ICaptureToolProvider>())
             {
                 try
@@ -1055,6 +1058,7 @@ namespace Greenshot.Capturing.Views
             _activeTool = tool;
             _usedCaptureMode = tool.Mode;
             tool.Activate(this);
+            OnActiveToolChangedForLumeShot();
             // The hotspots of the tool, e.g. the numbered ones of the text tool
             UpdateNumberedHotspots();
             DrawFeatures();
@@ -1613,6 +1617,10 @@ namespace Greenshot.Capturing.Views
             {
                 if (!IsVisible) return;
                 RebuildFeatureHotspots();
+                if (_activeTool is TextCaptureTool textTool)
+                {
+                    textTool.SyncModelFromFeatures();
+                }
                 DrawFeatures();
                 Redraw();
                 ForEachOverlay(Redraw);
@@ -1641,6 +1649,10 @@ namespace Greenshot.Capturing.Views
             if (key is Key.LeftShift or Key.RightShift)
             {
                 _fixMode = FixMode.None;
+                if (_activeTool is TextCaptureTool textTool && textTool.IsDragging)
+                {
+                    RedrawForeground();
+                }
                 OnLumeShotShiftKeyUp();
             }
         }
@@ -1651,9 +1663,10 @@ namespace Greenshot.Capturing.Views
         private void OnKeyDown(object sender, KeyEventArgs e)
         {
             // With Alt the key is reported as Key.System; when not typing inline text, also unwrap IME-processed keys
+            bool typingText = (_isEditingSelection && AnnotationHost.IsEditingText) || OcrToolbarHost.IsEditorOpen;
             var key = e.Key == Key.System
                 ? e.SystemKey
-                : (e.Key == Key.ImeProcessed && (!_isEditingSelection || !AnnotationHost.IsEditingText)
+                : (e.Key == Key.ImeProcessed && !typingText
                     ? e.ImeProcessedKey
                     : e.Key);
             if (key is Key.LeftAlt or Key.RightAlt)
@@ -1678,6 +1691,22 @@ namespace Greenshot.Capturing.Views
                 try
                 {
                     return HandleEditModeKeyDown(key, modifiers);
+                }
+                finally
+                {
+                    _keyInHandling = Key.None;
+                }
+            }
+            if (_activeTool is TextCaptureTool)
+            {
+                _keyInHandling = key;
+                try
+                {
+                    var ocrHandled = HandleOcrModeKeyDown(key, modifiers);
+                    if (ocrHandled.HasValue)
+                    {
+                        return ocrHandled.Value;
+                    }
                 }
                 finally
                 {
@@ -1735,6 +1764,10 @@ namespace Greenshot.Capturing.Views
         /// </summary>
         private bool TryHandleWasdCursorMove(Key key, ModifierKeys modifiers)
         {
+            if (_activeTool is TextCaptureTool)
+            {
+                return false;
+            }
             if (!TryGetWasdCursorDelta(key, modifiers, out int dx, out int dy))
             {
                 return false;
@@ -1800,6 +1833,10 @@ namespace Greenshot.Capturing.Views
                 HandleEditModeBubbledLeftDown(e);
                 return;
             }
+            if (OcrToolbarHost.Visibility == Visibility.Visible && IsWithinElement(e.OriginalSource as DependencyObject, OcrToolbarHost))
+            {
+                return;
+            }
             var hotspot = FindHotspot(GetCursorPosition());
             if (hotspot != null)
             {
@@ -1813,6 +1850,16 @@ namespace Greenshot.Capturing.Views
                     ShowHotspotMenu(hotspot);
                 }
                 e.Handled = true;
+                return;
+            }
+            if (_activeTool is TextCaptureTool textTool)
+            {
+                if (textTool.HandleMouseDown(e.ClickCount))
+                {
+                    return;
+                }
+                CaptureMouse();
+                _toolMouseDown = true;
                 return;
             }
             CaptureMouse();
@@ -1929,13 +1976,29 @@ namespace Greenshot.Capturing.Views
             // Over the list of the numbered hotspots its rows say which one is hovered
             bool overList = IsMouseOverHotspotList;
             var hoveredHotspot = overList ? _hoveredHotspot : FindHotspot(_cursorPos);
-            Cursor = hoveredHotspot != null && !overList ? Cursors.Hand : Cursors.Cross;
+            bool overOcrToolbar = OcrToolbarHost.Visibility == Visibility.Visible && IsWithinElement(Mouse.DirectlyOver as DependencyObject, OcrToolbarHost);
             ToolTip = overList ? null : hoveredHotspot?.ToolTipText;
             bool redrawFeatures = hoveredHotspot != _hoveredHotspot;
             _hoveredHotspot = hoveredHotspot;
 
             UpdateWindowUnderCursor();
             _activeTool.OnMouseMove();
+            if (overOcrToolbar)
+            {
+                Cursor = Cursors.Arrow;
+            }
+            else if (hoveredHotspot != null && !overList)
+            {
+                Cursor = Cursors.Hand;
+            }
+            else if (_activeTool is TextCaptureTool textTool)
+            {
+                Cursor = textTool.HoveredLine != null ? Cursors.Hand : Cursors.Cross;
+            }
+            else
+            {
+                Cursor = Cursors.Cross;
+            }
             ForEachOverlay(overlay => overlay.OnMouseMove());
             UpdatePanels();
             UpdateCrosshair(_activeTool.ShowsCrosshair);

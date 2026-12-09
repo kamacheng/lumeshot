@@ -335,6 +335,14 @@
 
                     <Rectangle Width="1" Height="18" Margin="6,0" Fill="{StaticResource DividerBrush}" />
 
+                    <!-- OCR Text Extraction (minimalist viewfinder + text scan lines) -->
+                    <Button x:Name="BtnOcr" Style="{StaticResource ToolIconButtonStyle}" ToolTip="识别文字 (OCR · T)" Click="OnOcrClick">
+                        <Path Data="M2.5,5.5 V3.5 A1,1 0 0 1 3.5,2.5 H5.5 M10.5,2.5 H12.5 A1,1 0 0 1 13.5,3.5 V5.5 M13.5,10.5 V12.5 A1,1 0 0 1 12.5,13.5 H10.5 M5.5,13.5 H3.5 A1,1 0 0 1 2.5,12.5 V10.5 M5.2,6.6 H10.8 M5.2,9.4 H9.2"
+                              Width="16" Height="16" Stretch="None"
+                              Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                              StrokeThickness="1.45" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
+                    </Button>
+
                     <!-- Pin (minimalist thumbtack) -->
                     <Button x:Name="BtnPin" Style="{StaticResource ToolIconButtonStyle}" ToolTip="贴图到桌面 (F3)" Click="OnPinClick">
                         <Path Data="M8,10.2 V13.8 M4.2,10.2 H11.8 L10.3,7.6 V4.2 L11.2,3 H4.8 L5.7,4.2 V7.6 Z"

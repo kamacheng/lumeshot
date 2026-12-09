@@ -44,7 +44,8 @@ namespace Greenshot.Annotation
         None,
         Copy,
         Save,
-        Pin
+        Pin,
+        Ocr
     }
 
     public enum ColorFormatMode

@@ -92,38 +92,7 @@ namespace Greenshot.Recipes.Steps
                 ? new NativeRect(0, 0, rawCapture.Image.Width, rawCapture.Image.Height)
                 : NativeRect.Empty;
 
-            var textResult = new StringBuilder();
-
-            foreach (var line in ocrLines)
-            {
-                if (!bounds.IsEmpty && !line.Box.IntersectsWith(bounds)) continue;
-
-                if (line.Words != null && line.Words.Count > 0)
-                {
-                    bool lineHasWords = false;
-                    for (var i = 0; i < line.Words.Count; i++)
-                    {
-                        var word = line.Words[i];
-                        if (!bounds.IsEmpty && !word.Box.IntersectsWith(bounds)) continue;
-                        if (lineHasWords && word.Text.Length > 0)
-                        {
-                            textResult.Append(' ');
-                        }
-                        textResult.Append(word.Text);
-                        lineHasWords = true;
-                    }
-                    if (lineHasWords)
-                    {
-                        textResult.AppendLine();
-                    }
-                }
-                else if (!string.IsNullOrEmpty(line.Text))
-                {
-                    textResult.AppendLine(line.Text);
-                }
-            }
-
-            string extracted = textResult.ToString().TrimEnd();
+            string extracted = OcrLines.JoinLines(ocrLines, bounds);
             context.Payload.ExtractedText = extracted;
             return extracted;
         }

@@ -20,6 +20,8 @@ using Greenshot.Annotation;
 using Greenshot.Base.Core;
 using Greenshot.Base.Interfaces;
 using Greenshot.Base.Threading;
+using Greenshot.Capturing.Tools;
+using Greenshot.Pin;
 using Greenshot.Shell;
 using Brush = System.Windows.Media.Brush;
 using Brushes = System.Windows.Media.Brushes;
@@ -70,6 +72,7 @@ namespace Greenshot.Capturing.Views
         private Point _editDragStart;
         private NativeRect _editDragStartRect = NativeRect.Empty;
         private bool _lumeShotInitialized;
+        private TextCaptureTool _wiredTextTool;
 
         /// <summary>
         /// True while any CaptureWindow overlay is currently open on screen.
@@ -79,29 +82,47 @@ namespace Greenshot.Capturing.Views
         private static int _openCaptureCount;
 
         /// <summary>
+        /// Tracks the capture window currently open (for global F3 dispatch in edit mode or interactive OCR mode).
+        /// </summary>
+        public static CaptureWindow ActiveOpenInstance { get; private set; }
+
+        /// <summary>
         /// Tracks the capture window currently in edit mode so the global Pin hotkey (e.g. F3) can pin the active selection.
         /// </summary>
         public static CaptureWindow ActiveEditingInstance { get; private set; }
 
         /// <summary>
-        /// Invoked by global Pin hotkey (e.g. F3) when a capture selection is actively being edited.
-        /// Commits any in-progress inline text first so nothing is lost.
+        /// Invoked by global Pin hotkey (e.g. F3) when a capture selection is actively being edited or when T-mode OCR is active.
         /// </summary>
         public bool TryTriggerPinFromHotkey()
         {
-            if (!_isEditingSelection || _closed || _finishing)
+            if (_closed || _finishing)
             {
                 return false;
             }
-            AnnotationHost.CommitInlineText();
-            ConfirmEdit(CaptureConfirmAction.Pin);
-            return true;
+            if (_isEditingSelection)
+            {
+                AnnotationHost.CommitInlineText();
+                ConfirmEdit(CaptureConfirmAction.Pin);
+                return true;
+            }
+            if (_activeTool is TextCaptureTool)
+            {
+                ConfirmCaptureOcrPinText(null);
+                return true;
+            }
+            return false;
         }
 
         /// <summary>
-        /// Explicit action chosen by the user on the floating toolbar / shortcut (Copy, Save, Pin).
+        /// Explicit action chosen by the user on the floating toolbar / shortcut (Copy, Save, Pin, Ocr).
         /// </summary>
         public CaptureConfirmAction ConfirmAction { get; private set; } = CaptureConfirmAction.None;
+
+        /// <summary>
+        /// Pre-extracted/edited OCR text chosen interactively in CaptureWindow T mode.
+        /// </summary>
+        public string PreExtractedOcrText { get; private set; }
 
         /// <summary>
         /// Pre-rendered merged bitmap (base crop + all vector annotations) produced on the UI thread when annotations exist.
@@ -124,18 +145,41 @@ namespace Greenshot.Capturing.Views
             if (_lumeShotInitialized) return;
             _lumeShotInitialized = true;
             System.Threading.Interlocked.Increment(ref _openCaptureCount);
+            ActiveOpenInstance = this;
 
             ToolbarHost.AttachCanvas(AnnotationHost);
             AnnotationHost.InlineTextStateChanged += SetCaptureImeEnabled;
             ToolbarHost.CopyRequested += () => ConfirmEdit(CaptureConfirmAction.Copy);
             ToolbarHost.SaveRequested += () => ConfirmEdit(CaptureConfirmAction.Save);
             ToolbarHost.PinRequested += () => ConfirmEdit(CaptureConfirmAction.Pin);
+            ToolbarHost.OcrRequested += () => ConfirmEdit(CaptureConfirmAction.Ocr);
             ToolbarHost.CancelRequested += Cancel;
             ToolbarHost.LayoutMetricsChanged += () =>
             {
                 if (_isEditingSelection)
                 {
                     PositionEditToolbar();
+                }
+            };
+
+            OcrToolbarHost.SelectAllRequested += () => (_activeTool as TextCaptureTool)?.Model.ToggleSelectAll();
+            OcrToolbarHost.EditToggleRequested += ToggleCaptureOcrEditor;
+            OcrToolbarHost.EditorStateChanged += open =>
+            {
+                SetCaptureImeEnabled(open);
+                if (!open && _activeTool is TextCaptureTool && !_closed)
+                {
+                    Focus();
+                }
+            };
+            OcrToolbarHost.CopyRequested += ConfirmCaptureOcrCopy;
+            OcrToolbarHost.PinTextRequested += ConfirmCaptureOcrPinText;
+            OcrToolbarHost.CloseRequested += Cancel;
+            OcrToolbarHost.LayoutMetricsChanged += () =>
+            {
+                if (_activeTool is TextCaptureTool)
+                {
+                    PositionCaptureOcrToolbar();
                 }
             };
 
@@ -154,6 +198,7 @@ namespace Greenshot.Capturing.Views
             ColorPickerBadge.LayoutTransform = scaleTransform;
             EditSizePill.LayoutTransform = scaleTransform;
             ToolbarHost.LayoutTransform = scaleTransform;
+            OcrToolbarHost.LayoutTransform = scaleTransform;
             AnnotationHost.DisplayScale = 1.0 / s;
 
             if (_zoomSize > 0)
@@ -164,6 +209,10 @@ namespace Greenshot.Capturing.Views
             {
                 UpdateEditSelectionVisuals(refreshObfuscateSource: false);
             }
+            else if (_activeTool is TextCaptureTool)
+            {
+                PositionCaptureOcrToolbar();
+            }
         }
 
         private void CleanupLumeShotOverlays()
@@ -173,10 +222,17 @@ namespace Greenshot.Capturing.Views
                 _lumeShotInitialized = false;
                 System.Threading.Interlocked.Decrement(ref _openCaptureCount);
             }
+            if (ReferenceEquals(ActiveOpenInstance, this))
+            {
+                ActiveOpenInstance = null;
+            }
             if (ReferenceEquals(ActiveEditingInstance, this))
             {
                 ActiveEditingInstance = null;
             }
+            UnwireTextCaptureTool();
+            OcrToolbarHost.CloseEditor();
+            OcrToolbarHost.Visibility = Visibility.Collapsed;
             AnnotationHost.InlineTextStateChanged -= SetCaptureImeEnabled;
             ToolbarHost.DetachCanvas();
             AnnotationHost.SourceBitmap = null;
@@ -385,6 +441,8 @@ namespace Greenshot.Capturing.Views
             EditSizePill.Visibility = Visibility.Visible;
             AnnotationHost.Visibility = Visibility.Visible;
             ToolbarHost.Visibility = Visibility.Visible;
+            OcrToolbarHost.CloseEditor();
+            OcrToolbarHost.Visibility = Visibility.Collapsed;
 
             AnnotationHost.ClearAll();
             AnnotationHost.ActiveTool = AnnotationToolKind.Select;
@@ -439,6 +497,7 @@ namespace Greenshot.Capturing.Views
 
             _activeTool?.Deactivate();
             _activeTool?.Activate(this);
+            OnActiveToolChangedForLumeShot();
             UpdateZoomerVisibility();
             UpdateSelection();
             Redraw();
@@ -928,7 +987,8 @@ namespace Greenshot.Capturing.Views
 
         private void OnLumeShotPreviewMouseRightButtonDown(object sender, MouseButtonEventArgs e)
         {
-            if (IsWithinElement(e.OriginalSource as DependencyObject, ToolbarHost))
+            if (IsWithinElement(e.OriginalSource as DependencyObject, ToolbarHost)
+                || IsWithinElement(e.OriginalSource as DependencyObject, OcrToolbarHost))
             {
                 return;
             }
@@ -937,6 +997,11 @@ namespace Greenshot.Capturing.Views
 
             if (!_isEditingSelection)
             {
+                if (_activeTool is TextCaptureTool)
+                {
+                    HandleCaptureOcrProgressiveUndo();
+                    return;
+                }
                 // Snipaste habit: right-click before selecting immediately cancels capture
                 Cancel();
                 return;
@@ -999,6 +1064,9 @@ namespace Greenshot.Capturing.Views
                 {
                     case Key.R:
                         CycleRecentCaptureRegion();
+                        return true;
+                    case Key.T:
+                        ConfirmEdit(CaptureConfirmAction.Ocr);
                         return true;
                     case Key.Enter:
                         ConfirmEdit(CaptureConfirmAction.Copy);
@@ -1130,6 +1198,255 @@ namespace Greenshot.Capturing.Views
                 cur = VisualTreeHelper.GetParent(cur) ?? LogicalTreeHelper.GetParent(cur);
             }
             return false;
+        }
+
+        #endregion
+
+        #region Interactive OCR Mode (T)
+
+        private void WireTextCaptureTool(TextCaptureTool textTool)
+        {
+            if (ReferenceEquals(_wiredTextTool, textTool)) return;
+            UnwireTextCaptureTool();
+            _wiredTextTool = textTool;
+            if (_wiredTextTool != null)
+            {
+                _wiredTextTool.StateChanged += OnCaptureOcrStateChanged;
+                _wiredTextTool.QuickCopyLineRequested += ConfirmCaptureOcrCopy;
+            }
+        }
+
+        private void UnwireTextCaptureTool()
+        {
+            if (_wiredTextTool != null)
+            {
+                _wiredTextTool.StateChanged -= OnCaptureOcrStateChanged;
+                _wiredTextTool.QuickCopyLineRequested -= ConfirmCaptureOcrCopy;
+                _wiredTextTool = null;
+            }
+        }
+
+        private void OnActiveToolChangedForLumeShot()
+        {
+            if (!_isEditingSelection && _activeTool is TextCaptureTool textTool)
+            {
+                WireTextCaptureTool(textTool);
+                OcrToolbarHost.ExpandEditorDownward = false;
+                OcrToolbarHost.Visibility = Visibility.Visible;
+                SyncCaptureOcrToolbarFromTool(textTool);
+                PositionCaptureOcrToolbar();
+                OcrToolbarHost.PlayRevealAnimation();
+            }
+            else
+            {
+                if (OcrToolbarHost.IsEditorOpen)
+                {
+                    OcrToolbarHost.CloseEditor();
+                }
+                OcrToolbarHost.Visibility = Visibility.Collapsed;
+            }
+        }
+
+        private void OnCaptureOcrStateChanged()
+        {
+            if (_closed || _isEditingSelection || _activeTool is not TextCaptureTool textTool)
+            {
+                return;
+            }
+            SyncCaptureOcrToolbarFromTool(textTool);
+            PositionCaptureOcrToolbar();
+        }
+
+        private void SyncCaptureOcrToolbarFromTool(TextCaptureTool textTool)
+        {
+            if (textTool.IsRecognizing && textTool.Model.LineCount == 0)
+            {
+                OcrToolbarHost.SetRecognizingState();
+            }
+            else
+            {
+                OcrToolbarHost.UpdateFromModel(textTool.Model);
+                if (OcrToolbarHost.IsEditorOpen)
+                {
+                    OcrToolbarHost.SyncEditorTextIfOpen(textTool.Model.BuildSelectedText(fallbackToAllIfEmpty: true));
+                }
+            }
+        }
+
+        private void PositionCaptureOcrToolbar()
+        {
+            if (OcrToolbarHost.Visibility != Visibility.Visible) return;
+            OcrToolbarHost.Measure(new System.Windows.Size(double.PositiveInfinity, double.PositiveInfinity));
+            var mon = GetMonitorBounds();
+            double margin = Math.Round(24.0 * _dpiScale);
+            double edge = Math.Round(10.0 * _dpiScale);
+            double tbW = OcrToolbarHost.DesiredSize.Width;
+            double tbH = OcrToolbarHost.DesiredSize.Height;
+            double x = mon.Left + (mon.Width - tbW) / 2.0;
+            double y = mon.Bottom - tbH - margin;
+            x = Math.Max(mon.Left + edge, Math.Min(mon.Right - edge - tbW, x));
+            y = Math.Max(mon.Top + edge, Math.Min(mon.Bottom - edge - tbH, y));
+            Canvas.SetLeft(OcrToolbarHost, Math.Round(x));
+            Canvas.SetTop(OcrToolbarHost, Math.Round(y));
+        }
+
+        private void ToggleCaptureOcrEditor()
+        {
+            if (_activeTool is not TextCaptureTool textTool || textTool.Model.LineCount == 0) return;
+            if (OcrToolbarHost.IsEditorOpen)
+            {
+                OcrToolbarHost.CloseEditor();
+            }
+            else
+            {
+                OcrToolbarHost.OpenEditor(textTool.Model.BuildSelectedText(fallbackToAllIfEmpty: true));
+            }
+        }
+
+        private void HandleCaptureOcrProgressiveUndo()
+        {
+            if (OcrToolbarHost.IsEditorOpen)
+            {
+                OcrToolbarHost.CloseEditor();
+                return;
+            }
+            if (_activeTool is TextCaptureTool textTool && textTool.Model.HasSelection)
+            {
+                textTool.Model.ClearSelection();
+                return;
+            }
+            Cancel();
+        }
+
+        internal void ConfirmCaptureOcrCopy(string editorTextOverride)
+        {
+            if (_closed || _finishing || _activeTool is not TextCaptureTool textTool)
+            {
+                return;
+            }
+
+            string text = editorTextOverride
+                ?? OcrToolbarHost.GetActiveEditorTextOrNull()
+                ?? textTool.Model.BuildSelectedText(fallbackToAllIfEmpty: true);
+
+            if (string.IsNullOrWhiteSpace(text))
+            {
+                CinemaOsdWindow.ShowMessage("暂无可复制的文字", 1400);
+                return;
+            }
+
+            OcrToolbarHost.CloseEditor();
+            PreExtractedOcrText = text;
+            ConfirmAction = CaptureConfirmAction.Ocr;
+            _captureRect = textTool.GetSelectionBoundsOrFallback();
+            _usedCaptureMode = CaptureMode.Text;
+            Finish(true);
+        }
+
+        internal void ConfirmCaptureOcrPinText(string editorTextOverride)
+        {
+            if (_closed || _finishing || _activeTool is not TextCaptureTool textTool)
+            {
+                return;
+            }
+
+            string text = editorTextOverride
+                ?? OcrToolbarHost.GetActiveEditorTextOrNull()
+                ?? textTool.Model.BuildSelectedText(fallbackToAllIfEmpty: true);
+
+            if (string.IsNullOrWhiteSpace(text))
+            {
+                CinemaOsdWindow.ShowMessage("暂无可贴为便签的文字", 1400);
+                return;
+            }
+
+            OcrToolbarHost.CloseEditor();
+            var ui = SimpleServiceProvider.Current.GetInstance<IUiDispatcher>(isOptional: true);
+            Cancel();
+            if (ui != null)
+            {
+                ui.InvokeAsync(() =>
+                {
+                    var notePin = new TextPinWindow(text);
+                    notePin.Show();
+                    CinemaOsdWindow.ShowMessage("已将识别文字贴为便签", 1800);
+                }).FireAndLog("Pin interactive OCR text as TextPinWindow", Log);
+            }
+            else
+            {
+                _ = Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    var notePin = new TextPinWindow(text);
+                    notePin.Show();
+                    CinemaOsdWindow.ShowMessage("已将识别文字贴为便签", 1800);
+                }), System.Windows.Threading.DispatcherPriority.Loaded);
+            }
+        }
+
+        /// <summary>
+        /// Handles keyboard input in CaptureWindow T mode:
+        /// returns true when consumed, false to pass straight through to the inline TextBox editor, or null to let standard tool bindings run.
+        /// </summary>
+        private bool? HandleOcrModeKeyDown(Key key, ModifierKeys modifiers)
+        {
+            if (OcrToolbarHost.IsEditorOpen)
+            {
+                return false;
+            }
+
+            if (_activeTool is not TextCaptureTool textTool)
+            {
+                return null;
+            }
+
+            if (key is Key.LeftShift or Key.RightShift)
+            {
+                if (textTool.IsDragging)
+                {
+                    RedrawForeground();
+                }
+                return true;
+            }
+
+            bool ctrl = (modifiers & ModifierKeys.Control) != 0;
+            bool alt = (modifiers & ModifierKeys.Alt) != 0;
+
+            if (ctrl && !alt)
+            {
+                switch (key)
+                {
+                    case Key.A:
+                        textTool.Model.ToggleSelectAll();
+                        return true;
+                    case Key.C:
+                        ConfirmCaptureOcrCopy(null);
+                        return true;
+                }
+            }
+
+            if (!ctrl && !alt && (modifiers & ModifierKeys.Shift) == 0)
+            {
+                switch (key)
+                {
+                    case Key.Enter:
+                        ConfirmCaptureOcrCopy(null);
+                        return true;
+                    case Key.E:
+                        ToggleCaptureOcrEditor();
+                        return true;
+                    case Key.F3:
+                        ConfirmCaptureOcrPinText(null);
+                        return true;
+                    case Key.Escape:
+                        HandleCaptureOcrProgressiveUndo();
+                        return true;
+                    case Key.T:
+                        SwitchTool(_regionTool);
+                        return true;
+                }
+            }
+
+            return null;
         }
 
         #endregion

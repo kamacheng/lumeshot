@@ -238,7 +238,10 @@ namespace Greenshot.Capturing
                 CaptureConfirmAction.Copy => nameof(WellKnownDestinations.Clipboard),
                 CaptureConfirmAction.Save => nameof(WellKnownDestinations.FileDialog),
                 CaptureConfirmAction.Pin => nameof(WellKnownDestinations.Viewer),
-                _ => null
+                CaptureConfirmAction.Ocr => Destinations.Win10OcrDestination.DesignationName,
+                _ => captureWindow.UsedCaptureMode == CaptureMode.Text
+                    ? Destinations.Win10OcrDestination.DesignationName
+                    : null
             };
 
             return new SelectionResult
@@ -250,7 +253,8 @@ namespace Greenshot.Capturing
                 OverrideDestination = overrideDestination,
                 AnnotatedImage = captureWindow.AnnotatedBitmap,
                 Annotations = captureWindow.Annotations,
-                PreEncodedClipboardTask = captureWindow.PreEncodedClipboardTask
+                PreEncodedClipboardTask = captureWindow.PreEncodedClipboardTask,
+                PreExtractedOcrText = captureWindow.PreExtractedOcrText
             };
         }
     }

@@ -12,6 +12,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:capture="clr-namespace:Greenshot.Capturing.Controls"
         xmlns:anno="clr-namespace:Greenshot.Annotation"
+        xmlns:ocr="clr-namespace:Greenshot.Ocr"
         xmlns:wpf="clr-namespace:Greenshot.Base.Wpf;assembly=Greenshot.Base"
         Title="Greenshot"
         WindowStyle="None"
@@ -288,6 +289,13 @@
         <anno:FloatingToolbar x:Name="ToolbarHost"
                               Visibility="Collapsed"
                               InputMethod.IsInputMethodEnabled="False"
+                              RenderOptions.EdgeMode="Unspecified"
+                              RenderOptions.BitmapScalingMode="HighQuality"
+                              TextOptions.TextFormattingMode="Ideal"
+                              TextOptions.TextRenderingMode="Grayscale" />
+
+        <ocr:OcrActionToolbar x:Name="OcrToolbarHost"
+                              Visibility="Collapsed"
                               RenderOptions.EdgeMode="Unspecified"
                               RenderOptions.BitmapScalingMode="HighQuality"
                               TextOptions.TextFormattingMode="Ideal"

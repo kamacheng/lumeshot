@@ -61,5 +61,10 @@ namespace Greenshot.Base.Recipes.Pipeline
         /// Optional background task encoding PNG+DIB clipboard formats in parallel while the capture overlay closes.
         /// </summary>
         public Task<ClipboardHelper.ClipboardContent> PreEncodedClipboardTask { get; set; }
+
+        /// <summary>
+        /// Pre-extracted/edited OCR text chosen interactively in T mode (supports skip-line, intra-line word sweep, and inline editor).
+        /// </summary>
+        public string PreExtractedOcrText { get; set; }
     }
 }

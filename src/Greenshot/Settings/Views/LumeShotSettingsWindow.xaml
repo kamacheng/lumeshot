@@ -758,8 +758,8 @@
                                     <TextBlock Text="贴图穿透（有贴图生效）" FontSize="11.5" Foreground="{StaticResource PfTextMuted}"/>
                                 </DockPanel>
                                 <DockPanel Margin="0,2.5">
-                                    <TextBlock Text="L" FontSize="11.5" FontWeight="Medium" Foreground="{StaticResource PfTextPrimary}" Width="84"/>
-                                    <TextBlock Text="冻结 / 实时画面切换" FontSize="11.5" Foreground="{StaticResource PfTextMuted}"/>
+                                    <TextBlock Text="T / L" FontSize="11.5" FontWeight="Medium" Foreground="{StaticResource PfTextPrimary}" Width="84"/>
+                                    <TextBlock Text="文字识别 OCR / 冻结切换" FontSize="11.5" Foreground="{StaticResource PfTextMuted}"/>
                                 </DockPanel>
                             </StackPanel>
                         </Grid>

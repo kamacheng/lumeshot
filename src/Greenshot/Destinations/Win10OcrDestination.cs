@@ -19,6 +19,8 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+using System;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -26,42 +28,57 @@ using Greenshot.Base.Core;
 using Greenshot.Base.Interfaces;
 using Greenshot.Base.Interfaces.Ocr;
 using Greenshot.Base.Interfaces.Plugin;
+using Greenshot.Shell;
 
 namespace Greenshot.Destinations
 {
     /// <summary>
-    /// This uses the Windows OcrEngine to perform OCR on the captured image, the text is placed on the clipboard.
+    /// Runs offline Windows 11 OCR on the captured image (or uses pre-selected word-level OCR text from T mode),
+    /// copies clean CJK+Latin text to the clipboard, and reports the result via LumeShot's smoked-obsidian OSD.
     /// </summary>
     public class Win10OcrDestination : DestinationBase
     {
-        public override string Designation { get; } = "Windows10OCR";
+        public const string DesignationName = "Windows10OCR";
+        public const string ExtractedTextMetaDataKey = "lumeshot.ocr_text";
 
-        /// <summary>
-        /// Icon for the OCR function, the icon was found via: https://help4windows.com/windows_8_imageres_dll.shtml
-        /// </summary>
+        public override string Designation { get; } = DesignationName;
+
         public override DestinationDescriptor Descriptor { get; } =
-            new DestinationDescriptor("Windows OCR", 3, DestinationIcons.Exe(System.IO.Path.Combine(System.Environment.SystemDirectory, "imageres.dll"), 97));
+            new DestinationDescriptor("Windows OCR", 3, DestinationIcons.Exe(Path.Combine(Environment.SystemDirectory, "imageres.dll"), 97));
 
-        /// <summary>
-        /// Run the Windows OCR engine to process the text on the captured image
-        /// </summary>
         public override async Task<ExportResult> ExportAsync(ExportRequest request, CancellationToken cancellationToken)
         {
-            // The lines found with the capture, else the OCR runs now on the rendered capture
-            var ocrFeatures = await OcrLines.GetAsync(request.Metadata, request.Source, null, request.Ui, cancellationToken).ConfigureAwait(false);
-
-            // Check if we found text
-            if (ocrFeatures.Any())
+            string fullText = null;
+            if (request.Metadata?.MetaData != null
+                && request.Metadata.MetaData.TryGetValue(ExtractedTextMetaDataKey, out string preExtracted))
             {
-                var fullText = string.Join(System.Environment.NewLine, ocrFeatures.Select(line => line.Text));
-                if (!string.IsNullOrWhiteSpace(fullText))
+                fullText = preExtracted;
+            }
+
+            if (string.IsNullOrWhiteSpace(fullText))
+            {
+                var ocrFeatures = await OcrLines.GetAsync(request.Metadata, request.Source, null, request.Ui, cancellationToken).ConfigureAwait(false);
+                if (ocrFeatures != null && ocrFeatures.Count > 0)
                 {
-                    // Place the OCR text on the Clipboard
-                    await ClipboardService.Current.SetTextAsync(fullText, cancellationToken).ConfigureAwait(false);
+                    fullText = OcrLines.JoinLines(ocrFeatures);
                 }
             }
 
-            return ExportResult.Succeeded();
+            if (!string.IsNullOrWhiteSpace(fullText))
+            {
+                await ClipboardService.Current.SetTextAsync(fullText, cancellationToken).ConfigureAwait(false);
+                int charCount = fullText.Count(c => !char.IsWhiteSpace(c));
+                CinemaOsdWindow.ShowMessage($"已识别并复制 {charCount} 字 · F3 可贴便签", 2000);
+            }
+            else
+            {
+                var ocrProvider = SimpleServiceProvider.Current.GetInstance<IOcrProvider>(isOptional: true);
+                string msg = ocrProvider == null ? "当前系统未检测到 Windows OCR 引擎" : "未识别到文字";
+                CinemaOsdWindow.ShowMessage(msg, 1800, isError: ocrProvider == null);
+            }
+
+            // CinemaOsdWindow already presented rich OCR feedback; return Declined so NotificationStep doesn't overwrite it with generic "Exported to: Windows OCR"
+            return ExportResult.Declined;
         }
     }
 }

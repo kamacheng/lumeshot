@@ -3,7 +3,9 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -16,8 +18,11 @@ using Dapplo.Ini;
 using Dapplo.Windows.Common.Structs;
 using Greenshot.Annotation;
 using Greenshot.Base.Core;
+using Greenshot.Base.Interfaces.Ocr;
+using Greenshot.Base.Interfaces.Plugin;
 using Greenshot.Base.Threading;
 using Greenshot.Base.Wpf;
+using Greenshot.Ocr;
 using Greenshot.Shell;
 using log4net;
 using Microsoft.Win32;
@@ -87,9 +92,21 @@ namespace Greenshot.Pin
         private double _pinOpacity = 1.0;
         private bool _isClickThrough;
         private bool _isAnnotating;
+        private bool _isSelectingOcr;
+        private bool _isDraggingOcrRect;
+        private bool _ocrDoubleClickHandled;
+        private int _ocrSessionId;
+        private Task<List<IOcrLineFeature>> _pendingOcrTask;
+        private List<IOcrLineFeature> _cachedOcrLines;
+        private readonly OcrSelectionModel _ocrModel = new OcrSelectionModel();
+        private IOcrLineFeature _hoveredOcrLine;
+        private IOcrLineFeature _ocrDragAnchorLine;
+        private System.Windows.Point _ocrDragStart;
+        private System.Windows.Rect _ocrSelectionRect = System.Windows.Rect.Empty;
         private bool _showShadow = true;
         private bool _suppressArchive;
         private PinToolbarWindow _toolbarWindow;
+        private PinOcrToolbarWindow _ocrToolbarWindow;
         private DispatcherTimer _microHudTimer;
 
         public ImagePinWindow(Bitmap cleanBaseBitmap, IEnumerable<AnnotationItem> initialAnnotations, NativeRect initialScreenRect)
@@ -162,6 +179,8 @@ namespace Greenshot.Pin
             PreviewMouseRightButtonDown += OnPinPreviewMouseRightButtonDown;
             MouseWheel += OnPinMouseWheel;
             PreviewKeyDown += OnPinPreviewKeyDown;
+            PreviewKeyUp += OnPinPreviewKeyUp;
+            _ocrModel.SelectionChanged += OnPinOcrSelectionChanged;
 
             PinManager.Register(this);
         }
@@ -176,6 +195,10 @@ namespace Greenshot.Pin
             {
                 ExitAnnotationMode();
             }
+            if (enabled && _isSelectingOcr)
+            {
+                ExitOcrSelectMode();
+            }
             PinManager.ApplyWindowClickThrough(this, enabled);
             UpdateRimVisual();
         }
@@ -185,6 +208,7 @@ namespace Greenshot.Pin
             if (hidden)
             {
                 if (_toolbarWindow != null) _toolbarWindow.Visibility = Visibility.Hidden;
+                if (_ocrToolbarWindow != null) _ocrToolbarWindow.Visibility = Visibility.Hidden;
                 Visibility = Visibility.Hidden;
             }
             else
@@ -193,6 +217,11 @@ namespace Greenshot.Pin
                 if (_isAnnotating && _toolbarWindow != null)
                 {
                     _toolbarWindow.Visibility = Visibility.Visible;
+                    RepositionToolbar();
+                }
+                if (_isSelectingOcr && _ocrToolbarWindow != null)
+                {
+                    _ocrToolbarWindow.Visibility = Visibility.Visible;
                     RepositionToolbar();
                 }
             }
@@ -400,6 +429,11 @@ namespace Greenshot.Pin
         internal void Rotate90Clockwise()
         {
             if (_cleanBaseBitmap == null) return;
+            if (_isSelectingOcr)
+            {
+                ExitOcrSelectMode();
+            }
+            _cachedOcrLines = null;
             AnnotationHost.CommitInlineText();
 
             int oldH = _pixelHeight;
@@ -448,8 +482,13 @@ namespace Greenshot.Pin
 
         private void OnClosed(object sender, EventArgs e)
         {
+            if (ReferenceEquals(_activeOcrPinInstance, this))
+            {
+                _activeOcrPinInstance = null;
+            }
             _microHudTimer?.Stop();
             CloseToolbarWindow();
+            CloseOcrToolbarWindow();
             PinManager.Unregister(this);
 
             if (!_suppressArchive && _cleanBaseBitmap != null)
@@ -532,6 +571,10 @@ namespace Greenshot.Pin
             // Crisp 1:1 / magnified pixels; smooth downscale when shrunk below 100%
             RenderOptions.SetBitmapScalingMode(BaseImage, _zoom >= 0.999 ? BitmapScalingMode.NearestNeighbor : BitmapScalingMode.HighQuality);
             AnnotationHost.DisplayScale = Math.Max(0.25, _zoom / scaleX);
+            if (_isSelectingOcr)
+            {
+                RedrawPinOcrOverlay();
+            }
             RepositionToolbar();
         }
 
@@ -546,7 +589,11 @@ namespace Greenshot.Pin
 
             ClickThroughRim.Visibility = Visibility.Collapsed;
             RimBorder.Visibility = Visibility.Visible;
-            if (_isAnnotating)
+            if (_isSelectingOcr)
+            {
+                RimBorder.BorderBrush = new SolidColorBrush(Color.FromArgb(0xE0, 0x3C, 0xB3, 0x71));
+            }
+            else if (_isAnnotating)
             {
                 RimBorder.BorderBrush = new SolidColorBrush(Color.FromArgb(0xDC, 0xFF, 0xFF, 0xFF));
             }
@@ -577,6 +624,10 @@ namespace Greenshot.Pin
         private void EnterAnnotationMode()
         {
             if (_isAnnotating) return;
+            if (_isSelectingOcr)
+            {
+                ExitOcrSelectMode();
+            }
             if (_isClickThrough)
             {
                 SetClickThrough(false);
@@ -594,6 +645,7 @@ namespace Greenshot.Pin
             };
             _toolbarWindow.FloatingToolbar.CopyRequested += ExitAnnotationMode;
             _toolbarWindow.FloatingToolbar.SaveRequested += SaveMergedToFile;
+            _toolbarWindow.FloatingToolbar.OcrRequested += EnterOcrSelectMode;
             _toolbarWindow.FloatingToolbar.CancelRequested += ExitAnnotationMode;
             _toolbarWindow.FloatingToolbar.LayoutMetricsChanged += () =>
             {
@@ -612,6 +664,7 @@ namespace Greenshot.Pin
             AnnotationHost.ActiveTool = AnnotationToolKind.Select;
             AnnotationHost.IsHitTestVisible = false;
             _isAnnotating = false;
+            _cachedOcrLines = null;
 
             CloseToolbarWindow();
             UpdateRimVisual();
@@ -632,6 +685,10 @@ namespace Greenshot.Pin
             if (_toolbarWindow != null && _toolbarWindow.IsVisible)
             {
                 _toolbarWindow.RepositionRelativeTo(this, ShadowPad);
+            }
+            if (_ocrToolbarWindow != null && _ocrToolbarWindow.IsVisible)
+            {
+                _ocrToolbarWindow.RepositionRelativeTo(this, ShadowPad);
             }
         }
 
@@ -669,6 +726,11 @@ namespace Greenshot.Pin
 
         private void OnPinMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
         {
+            if (_isSelectingOcr)
+            {
+                return;
+            }
+
             if (_isAnnotating)
             {
                 // In annotation mode, AnnotationHost handles shapes; empty-space clicks in Select mode or Alt+drag still move the pin cleanly!
@@ -699,6 +761,12 @@ namespace Greenshot.Pin
         private void OnPinPreviewMouseRightButtonDown(object sender, MouseButtonEventArgs e)
         {
             e.Handled = true;
+
+            if (_isSelectingOcr)
+            {
+                HandleOcrProgressiveUndo();
+                return;
+            }
 
             if (_isAnnotating)
             {
@@ -770,10 +838,24 @@ namespace Greenshot.Pin
             ShadowLayer.Opacity = _pinOpacity;
         }
 
+        private void OnPinPreviewKeyUp(object sender, KeyEventArgs e)
+        {
+            if (_isSelectingOcr && _isDraggingOcrRect && (e.Key == Key.LeftShift || e.Key == Key.RightShift))
+            {
+                RedrawPinOcrOverlay();
+            }
+        }
+
         private void OnPinPreviewKeyDown(object sender, KeyEventArgs e)
         {
             if (_isAnnotating && AnnotationHost.IsEditingText)
             {
+                return;
+            }
+
+            if (_isSelectingOcr && _isDraggingOcrRect && (e.Key == Key.LeftShift || e.Key == Key.RightShift))
+            {
+                RedrawPinOcrOverlay();
                 return;
             }
 
@@ -785,8 +867,19 @@ namespace Greenshot.Pin
             {
                 switch (e.Key)
                 {
+                    case Key.A when _isSelectingOcr:
+                        _ocrModel.ToggleSelectAll();
+                        e.Handled = true;
+                        return;
                     case Key.C:
-                        CopyMergedToClipboard();
+                        if (_isSelectingOcr)
+                        {
+                            ConfirmPinOcrCopy(null);
+                        }
+                        else
+                        {
+                            CopyMergedToClipboard();
+                        }
                         e.Handled = true;
                         return;
                     case Key.S:
@@ -825,7 +918,11 @@ namespace Greenshot.Pin
                         return;
 
                     case Key.Escape:
-                        if (_isAnnotating)
+                        if (_isSelectingOcr)
+                        {
+                            HandleOcrProgressiveUndo();
+                        }
+                        else if (_isAnnotating)
                         {
                             if (AnnotationHost.SelectedItem != null)
                             {
@@ -847,6 +944,21 @@ namespace Greenshot.Pin
                         e.Handled = true;
                         return;
 
+                    case Key.Enter when _isSelectingOcr:
+                        ConfirmPinOcrCopy(null);
+                        e.Handled = true;
+                        return;
+
+                    case Key.E when _isSelectingOcr:
+                        TogglePinOcrEditor();
+                        e.Handled = true;
+                        return;
+
+                    case Key.F3 when _isSelectingOcr:
+                        ConfirmPinOcrPinText(null);
+                        e.Handled = true;
+                        return;
+
                     case Key.Enter when _isAnnotating:
                         ExitAnnotationMode();
                         e.Handled = true;
@@ -858,14 +970,24 @@ namespace Greenshot.Pin
                         e.Handled = true;
                         return;
 
-                    case Key.D1 when !_isAnnotating:
-                    case Key.NumPad1 when !_isAnnotating:
+                    case Key.D1 when !_isAnnotating && !_isSelectingOcr:
+                    case Key.NumPad1 when !_isAnnotating && !_isSelectingOcr:
                         SetZoom(1.0);
                         e.Handled = true;
                         return;
 
-                    case Key.R when !_isAnnotating:
+                    case Key.R when !_isAnnotating && !_isSelectingOcr:
                         Rotate90Clockwise();
+                        e.Handled = true;
+                        return;
+
+                    case Key.T when _isSelectingOcr:
+                        ExitOcrSelectMode();
+                        e.Handled = true;
+                        return;
+
+                    case Key.T when !_isAnnotating:
+                        EnterOcrSelectMode();
                         e.Handled = true;
                         return;
 
@@ -965,12 +1087,492 @@ namespace Greenshot.Pin
             }
         }
 
+        private static ImagePinWindow _activeOcrPinInstance;
+
+        internal static bool TryTriggerActiveOcrPinText()
+        {
+            var inst = _activeOcrPinInstance;
+            if (inst == null || !inst._isSelectingOcr)
+            {
+                return false;
+            }
+            inst.ConfirmPinOcrPinText(null);
+            return true;
+        }
+
+        internal OcrSelectionModel OcrModel => _ocrModel;
+
+        internal PinOcrToolbarWindow OcrToolbarWindow => _ocrToolbarWindow;
+
+        internal void EnterOcrSelectMode()
+        {
+            if (_isSelectingOcr) return;
+            if (_isAnnotating)
+            {
+                ExitAnnotationMode();
+            }
+            if (_isClickThrough)
+            {
+                SetClickThrough(false);
+            }
+
+            _isSelectingOcr = true;
+            _activeOcrPinInstance = this;
+            _isDraggingOcrRect = false;
+            _ocrDoubleClickHandled = false;
+            _hoveredOcrLine = null;
+            _ocrDragAnchorLine = null;
+            _ocrSelectionRect = System.Windows.Rect.Empty;
+            int sessionId = ++_ocrSessionId;
+
+            OcrSelectOverlay.Width = _pixelWidth;
+            OcrSelectOverlay.Height = _pixelHeight;
+            OcrSelectOverlay.Visibility = Visibility.Visible;
+            OcrSelectOverlay.IsHitTestVisible = true;
+            OcrSelectOverlay.Cursor = Cursors.Cross;
+
+            UpdateRimVisual();
+            ShowOcrToolbarWindow();
+            Activate();
+
+            if (_cachedOcrLines != null)
+            {
+                OnPinOcrLinesReady(_cachedOcrLines, sessionId);
+            }
+            else
+            {
+                OcrBoxesLayer.Clear();
+                _ocrToolbarWindow?.ActionToolbar.SetRecognizingState();
+                RepositionToolbar();
+                _pendingOcrTask = RecognizePinLinesCoreAsync(sessionId);
+                _pendingOcrTask.FireAndLog("Recognize pinned image OCR lines", Log);
+            }
+        }
+
+        internal Task<List<IOcrLineFeature>> PendingOcrTask => _pendingOcrTask ?? Task.FromResult(_cachedOcrLines ?? new List<IOcrLineFeature>());
+
+        internal void ExitOcrSelectMode()
+        {
+            if (!_isSelectingOcr) return;
+            _isSelectingOcr = false;
+            if (ReferenceEquals(_activeOcrPinInstance, this))
+            {
+                _activeOcrPinInstance = null;
+            }
+            _isDraggingOcrRect = false;
+            _ocrDoubleClickHandled = false;
+            _hoveredOcrLine = null;
+            _ocrDragAnchorLine = null;
+            _ocrSelectionRect = System.Windows.Rect.Empty;
+            _ocrSessionId++;
+            _ocrModel.ClearSelection();
+            if (OcrSelectOverlay.IsMouseCaptured)
+            {
+                OcrSelectOverlay.ReleaseMouseCapture();
+            }
+            OcrSelectOverlay.Visibility = Visibility.Collapsed;
+            OcrSelectOverlay.IsHitTestVisible = false;
+            OcrBoxesLayer.Clear();
+            CloseOcrToolbarWindow();
+            UpdateRimVisual();
+        }
+
+        private void ShowOcrToolbarWindow()
+        {
+            CloseOcrToolbarWindow();
+            var win = new PinOcrToolbarWindow
+            {
+                Owner = this,
+                Topmost = Topmost
+            };
+            var tb = win.ActionToolbar;
+            tb.SelectAllRequested += () => _ocrModel.ToggleSelectAll();
+            tb.EditToggleRequested += TogglePinOcrEditor;
+            tb.EditorStateChanged += open =>
+            {
+                if (_ocrToolbarWindow != win) return;
+                win.SetNoActivate(!open);
+                if (open)
+                {
+                    win.Activate();
+                }
+                else if (_isSelectingOcr)
+                {
+                    Activate();
+                }
+            };
+            tb.CopyRequested += ConfirmPinOcrCopy;
+            tb.PinTextRequested += ConfirmPinOcrPinText;
+            tb.CloseRequested += ExitOcrSelectMode;
+            tb.LayoutMetricsChanged += () =>
+            {
+                _ = Dispatcher.BeginInvoke(new Action(RepositionToolbar), DispatcherPriority.Loaded);
+            };
+            _ocrToolbarWindow = win;
+            win.Show();
+            RepositionToolbar();
+            tb.PlayRevealAnimation();
+        }
+
+        private void CloseOcrToolbarWindow()
+        {
+            if (_ocrToolbarWindow != null)
+            {
+                var w = _ocrToolbarWindow;
+                _ocrToolbarWindow = null;
+                try { w.Close(); } catch { }
+            }
+        }
+
+        private void HandleOcrProgressiveUndo()
+        {
+            if (_ocrToolbarWindow?.ActionToolbar.IsEditorOpen == true)
+            {
+                _ocrToolbarWindow.ActionToolbar.CloseEditor();
+                return;
+            }
+            if (_ocrModel.HasSelection)
+            {
+                _ocrModel.ClearSelection();
+                return;
+            }
+            ExitOcrSelectMode();
+        }
+
+        private void TogglePinOcrEditor()
+        {
+            var tb = _ocrToolbarWindow?.ActionToolbar;
+            if (tb == null || _ocrModel.LineCount == 0) return;
+
+            if (tb.IsEditorOpen)
+            {
+                tb.CloseEditor();
+            }
+            else
+            {
+                string initialText = _ocrModel.BuildSelectedText(fallbackToAllIfEmpty: true);
+                tb.OpenEditor(initialText);
+            }
+        }
+
+        private void OnPinOcrSelectionChanged()
+        {
+            if (!_isSelectingOcr) return;
+            var tb = _ocrToolbarWindow?.ActionToolbar;
+            if (tb != null)
+            {
+                tb.UpdateFromModel(_ocrModel);
+                if (tb.IsEditorOpen)
+                {
+                    tb.SyncEditorTextIfOpen(_ocrModel.BuildSelectedText(fallbackToAllIfEmpty: true));
+                }
+                _ = Dispatcher.BeginInvoke(new Action(RepositionToolbar), DispatcherPriority.Loaded);
+            }
+            RedrawPinOcrOverlay();
+        }
+
+        private async Task<List<IOcrLineFeature>> RecognizePinLinesCoreAsync(int sessionId)
+        {
+            var ocrProvider = SimpleServiceProvider.Current.GetInstance<IOcrProvider>(isOptional: true);
+            if (ocrProvider == null)
+            {
+                await Dispatcher.InvokeAsync(() =>
+                {
+                    if (_isSelectingOcr && _ocrSessionId == sessionId)
+                    {
+                        ExitOcrSelectMode();
+                        CinemaOsdWindow.ShowMessage("当前系统未检测到 Windows OCR 引擎", 1800, isError: true);
+                    }
+                });
+                return new List<IOcrLineFeature>();
+            }
+
+            Bitmap snapshot;
+            try
+            {
+                snapshot = RenderCurrentMergedBitmap();
+            }
+            catch (Exception ex)
+            {
+                Log.Error("Failed to render pinned image for OCR", ex);
+                await Dispatcher.InvokeAsync(() =>
+                {
+                    if (_isSelectingOcr && _ocrSessionId == sessionId)
+                    {
+                        ExitOcrSelectMode();
+                        CinemaOsdWindow.ShowMessage("文字识别失败", 1600, isError: true);
+                    }
+                });
+                return new List<IOcrLineFeature>();
+            }
+
+            if (snapshot == null)
+            {
+                await Dispatcher.InvokeAsync(() =>
+                {
+                    if (_isSelectingOcr && _ocrSessionId == sessionId) ExitOcrSelectMode();
+                });
+                return new List<IOcrLineFeature>();
+            }
+
+            List<IOcrLineFeature> lines;
+            try
+            {
+                using (snapshot)
+                {
+                    lines = await ocrProvider.DoOcrAsync(snapshot).ConfigureAwait(false) ?? new List<IOcrLineFeature>();
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.Error("Failed to run OCR on pinned image", ex);
+                await Dispatcher.InvokeAsync(() =>
+                {
+                    if (_isSelectingOcr && _ocrSessionId == sessionId)
+                    {
+                        ExitOcrSelectMode();
+                        CinemaOsdWindow.ShowMessage("文字识别失败", 1600, isError: true);
+                    }
+                });
+                return new List<IOcrLineFeature>();
+            }
+
+            await Dispatcher.InvokeAsync(() =>
+            {
+                if (_isSelectingOcr && _ocrSessionId == sessionId)
+                {
+                    _cachedOcrLines = lines;
+                    OnPinOcrLinesReady(lines, sessionId);
+                }
+            });
+            return lines;
+        }
+
+        private void OnPinOcrLinesReady(List<IOcrLineFeature> lines, int sessionId)
+        {
+            if (!_isSelectingOcr || _ocrSessionId != sessionId) return;
+
+            if (lines == null || lines.Count == 0)
+            {
+                ExitOcrSelectMode();
+                CinemaOsdWindow.ShowMessage("未识别到文字", 1600);
+                return;
+            }
+
+            _ocrModel.SetLines(lines);
+            _ocrToolbarWindow?.ActionToolbar.UpdateFromModel(_ocrModel);
+            RepositionToolbar();
+            RedrawPinOcrOverlay();
+        }
+
+        private void OnOcrOverlayMouseDown(object sender, MouseButtonEventArgs e)
+        {
+            if (!_isSelectingOcr || _ocrModel.LineCount == 0) return;
+            e.Handled = true;
+            var pt = ClampToImageStage(e.GetPosition(OcrSelectOverlay));
+
+            // Double-click any text line -> instant copy that line & exit OCR mode
+            if (e.ClickCount == 2)
+            {
+                var clickedLine = _ocrModel.FindLineAt(pt);
+                if (clickedLine != null)
+                {
+                    _ocrDoubleClickHandled = true;
+                    string singleText = _ocrModel.BuildSingleLineText(clickedLine);
+                    if (!string.IsNullOrWhiteSpace(singleText))
+                    {
+                        ExitOcrSelectMode();
+                        CopyOcrTextToClipboardAsync(singleText).FireAndLog("Copy double-clicked OCR line", Log);
+                        return;
+                    }
+                }
+            }
+
+            _ocrDoubleClickHandled = false;
+            _ocrDragStart = pt;
+            _ocrDragAnchorLine = _ocrModel.FindLineAt(pt);
+            _ocrSelectionRect = new System.Windows.Rect(pt, pt);
+            _isDraggingOcrRect = true;
+            OcrSelectOverlay.CaptureMouse();
+            RedrawPinOcrOverlay();
+        }
+
+        private void OnOcrOverlayMouseMove(object sender, MouseEventArgs e)
+        {
+            if (!_isSelectingOcr || _ocrModel.LineCount == 0) return;
+            e.Handled = true;
+            var cur = ClampToImageStage(e.GetPosition(OcrSelectOverlay));
+
+            if (_isDraggingOcrRect)
+            {
+                double x = Math.Min(_ocrDragStart.X, cur.X);
+                double y = Math.Min(_ocrDragStart.Y, cur.Y);
+                double w = Math.Abs(cur.X - _ocrDragStart.X);
+                double h = Math.Abs(cur.Y - _ocrDragStart.Y);
+                _ocrSelectionRect = new System.Windows.Rect(x, y, w, h);
+                RedrawPinOcrOverlay();
+                return;
+            }
+
+            var hovered = _ocrModel.FindLineAt(cur);
+            if (!ReferenceEquals(hovered, _hoveredOcrLine))
+            {
+                _hoveredOcrLine = hovered;
+                OcrSelectOverlay.Cursor = hovered != null ? Cursors.Hand : Cursors.Cross;
+                RedrawPinOcrOverlay();
+            }
+        }
+
+        private void OnOcrOverlayMouseLeave(object sender, MouseEventArgs e)
+        {
+            if (!_isSelectingOcr || _isDraggingOcrRect) return;
+            if (_hoveredOcrLine != null)
+            {
+                _hoveredOcrLine = null;
+                OcrSelectOverlay.Cursor = Cursors.Cross;
+                RedrawPinOcrOverlay();
+            }
+        }
+
+        private void OnOcrOverlayMouseUp(object sender, MouseButtonEventArgs e)
+        {
+            if (_ocrDoubleClickHandled)
+            {
+                _ocrDoubleClickHandled = false;
+                e.Handled = true;
+                return;
+            }
+            if (!_isSelectingOcr || !_isDraggingOcrRect) return;
+            e.Handled = true;
+            _isDraggingOcrRect = false;
+            if (OcrSelectOverlay.IsMouseCaptured)
+            {
+                OcrSelectOverlay.ReleaseMouseCapture();
+            }
+
+            var end = ClampToImageStage(e.GetPosition(OcrSelectOverlay));
+            double x = Math.Min(_ocrDragStart.X, end.X);
+            double y = Math.Min(_ocrDragStart.Y, end.Y);
+            double w = Math.Abs(end.X - _ocrDragStart.X);
+            double h = Math.Abs(end.Y - _ocrDragStart.Y);
+            var dragged = new System.Windows.Rect(x, y, w, h);
+            _ocrSelectionRect = System.Windows.Rect.Empty;
+            var anchor = _ocrDragAnchorLine;
+            _ocrDragAnchorLine = null;
+
+            if (w >= 4 || h >= 4)
+            {
+                bool shiftHeld = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
+                if (!_ocrModel.CommitDrag(dragged, anchor, shiftHeld))
+                {
+                    RedrawPinOcrOverlay();
+                }
+                return;
+            }
+
+            // Single click: toggle whole line (cumulative skip-line selection), or click empty space to clear selection
+            var clickedLine = _ocrModel.FindLineAt(end);
+            if (clickedLine != null)
+            {
+                _ocrModel.ToggleLine(clickedLine);
+            }
+            else
+            {
+                _ocrModel.ClearSelection();
+            }
+            RedrawPinOcrOverlay();
+        }
+
+        internal string ExtractSelectedOcrText(NativeRect filterBounds)
+        {
+            if (_cachedOcrLines == null || _cachedOcrLines.Count == 0) return string.Empty;
+            return OcrLines.JoinLines(_cachedOcrLines, filterBounds);
+        }
+
+        internal string ExtractClickedLineText(System.Windows.Point pt)
+        {
+            var line = _ocrModel.FindLineAt(pt);
+            return line == null ? string.Empty : _ocrModel.BuildSingleLineText(line);
+        }
+
+        private void ConfirmPinOcrCopy(string editorTextOverride)
+        {
+            string text = editorTextOverride
+                ?? _ocrToolbarWindow?.ActionToolbar.GetActiveEditorTextOrNull()
+                ?? _ocrModel.BuildSelectedText(fallbackToAllIfEmpty: true);
+
+            if (string.IsNullOrWhiteSpace(text))
+            {
+                ShowMicroHud("暂无可复制的文字");
+                return;
+            }
+
+            ExitOcrSelectMode();
+            CopyOcrTextToClipboardAsync(text).FireAndLog("Copy interactive OCR text", Log);
+        }
+
+        private void ConfirmPinOcrPinText(string editorTextOverride)
+        {
+            string text = editorTextOverride
+                ?? _ocrToolbarWindow?.ActionToolbar.GetActiveEditorTextOrNull()
+                ?? _ocrModel.BuildSelectedText(fallbackToAllIfEmpty: true);
+
+            if (string.IsNullOrWhiteSpace(text))
+            {
+                ShowMicroHud("暂无可贴为便签的文字");
+                return;
+            }
+
+            ExitOcrSelectMode();
+            var notePin = new TextPinWindow(text);
+            notePin.Show();
+            CinemaOsdWindow.ShowMessage("已将识别文字贴为便签", 1800);
+        }
+
+        private static async Task CopyOcrTextToClipboardAsync(string text)
+        {
+            try
+            {
+                await ClipboardService.Current.SetTextAsync(text).ConfigureAwait(false);
+                int charCount = text.Count(c => !char.IsWhiteSpace(c));
+                CinemaOsdWindow.ShowMessage($"已识别并复制 {charCount} 字 · F3 可贴便签", 2000);
+            }
+            catch (Exception ex)
+            {
+                Log.Error("Failed to copy OCR text from pinned image", ex);
+                CinemaOsdWindow.ShowMessage("复制识别文字失败", 1600, isError: true);
+            }
+        }
+
+        private void RedrawPinOcrOverlay()
+        {
+            if (!_isSelectingOcr || _ocrModel.LineCount == 0)
+            {
+                OcrBoxesLayer.Clear();
+                return;
+            }
+
+            double invScale = 1.0 / Math.Max(0.25, _zoom);
+            bool shiftHeld = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
+            using var dc = OcrBoxesLayer.Open();
+            OcrSelectionRenderer.DrawBackgroundLines(dc, _ocrModel, invScale);
+            OcrSelectionRenderer.DrawInteractiveState(dc, _ocrModel, _hoveredOcrLine, _isDraggingOcrRect, _ocrSelectionRect, _ocrDragAnchorLine, shiftHeld, invScale);
+        }
+
+        private System.Windows.Point ClampToImageStage(System.Windows.Point pt)
+        {
+            return new System.Windows.Point(
+                Math.Max(0.0, Math.Min(_pixelWidth, pt.X)),
+                Math.Max(0.0, Math.Min(_pixelHeight, pt.Y)));
+        }
+
         private void ShowContextMenu()
         {
             var menu = ThemedMenu.CreateContextMenu();
 
             AddItem(menu, "复制图片", "Ctrl+C", CopyMergedToClipboard);
             AddItem(menu, "另存为...", "Ctrl+S", SaveMergedToFile);
+            AddItem(menu, "识别文字 (OCR)", "T", EnterOcrSelectMode);
             AddItem(menu, _isAnnotating ? "退出标注模式" : "二次矢量标注", "Space", ToggleAnnotationMode);
 
             menu.Items.Add(ThemedMenu.CreateSeparator());
@@ -993,6 +1595,7 @@ namespace Greenshot.Pin
             {
                 Topmost = v;
                 if (_toolbarWindow != null) _toolbarWindow.Topmost = v;
+                if (_ocrToolbarWindow != null) _ocrToolbarWindow.Topmost = v;
             });
             menu.Items.Add(topItem);
 

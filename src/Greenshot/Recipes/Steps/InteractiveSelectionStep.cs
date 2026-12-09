@@ -177,10 +177,11 @@ namespace Greenshot.Recipes.Steps
                     payload.RawCapture.ScreenBounds.Location.Y);
 
                 bool isClipboardOnly = string.Equals(selection.OverrideDestination, nameof(WellKnownDestinations.Clipboard), StringComparison.OrdinalIgnoreCase);
+                bool isOcrOnly = string.Equals(selection.OverrideDestination, Destinations.Win10OcrDestination.DesignationName, StringComparison.OrdinalIgnoreCase);
                 bool isPinning = string.Equals(selection.OverrideDestination, nameof(WellKnownDestinations.Viewer), StringComparison.OrdinalIgnoreCase);
 
-                // Clipboard exports never consume float16 HDR images; skip expensive HDR scanning/joining before cropping
-                if ((isClipboardOnly || selection.AnnotatedImage != null) && payload.RawCapture.HdrParts != null)
+                // Clipboard and OCR exports never consume float16 HDR images; skip expensive HDR scanning/joining before cropping
+                if ((isClipboardOnly || isOcrOnly || selection.AnnotatedImage != null) && payload.RawCapture.HdrParts != null)
                 {
                     payload.RawCapture.HdrParts.Dispose();
                     payload.RawCapture.HdrParts = null;
@@ -255,8 +256,11 @@ namespace Greenshot.Recipes.Steps
                 }
 
                 // Configuration is written on the UI thread (single writer, its change events have UI subscribers)
-                CaptureRegionHistory.Record(screenOffsetRect);
-                context.Ui.InvokeAsync(() => CoreConfig.LastCapturedRegion = screenOffsetRect, CancellationToken.None).FireAndLog("Store the last captured region", Log);
+                if (selection.FinalMode != CaptureMode.Text)
+                {
+                    CaptureRegionHistory.Record(screenOffsetRect);
+                    context.Ui.InvokeAsync(() => CoreConfig.LastCapturedRegion = screenOffsetRect, CancellationToken.None).FireAndLog("Store the last captured region", Log);
+                }
 
                 // A tool which takes its own image of the selection, e.g. of a plugin
                 if (selection.Tool is ISelectionCaptureTool selectionCaptureTool)
@@ -286,7 +290,13 @@ namespace Greenshot.Recipes.Steps
 
             if (selection.FinalMode == CaptureMode.Text)
             {
-                await OcrStep.ExtractTextAsync(context, cancellationToken).ConfigureAwait(false);
+                string extracted = !string.IsNullOrWhiteSpace(selection.PreExtractedOcrText)
+                    ? selection.PreExtractedOcrText
+                    : await OcrStep.ExtractTextAsync(context, cancellationToken).ConfigureAwait(false);
+                if (!string.IsNullOrWhiteSpace(extracted))
+                {
+                    payload.RawCapture.CaptureDetails.AddMetaData(Destinations.Win10OcrDestination.ExtractedTextMetaDataKey, extracted);
+                }
             }
         }
 
