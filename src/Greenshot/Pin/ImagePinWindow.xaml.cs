@@ -1027,17 +1027,32 @@ namespace Greenshot.Pin
 
         private async System.Threading.Tasks.Task CopyMergedToClipboardAsync()
         {
+            Bitmap merged = null;
             try
             {
-                using var merged = RenderCurrentMergedBitmap();
+                merged = RenderCurrentMergedBitmap();
                 if (merged == null) return;
                 int w = merged.Width;
                 int h = merged.Height;
-                await ClipboardService.Current.SetImageAsync(merged).ConfigureAwait(true);
+                var ownedBitmap = merged;
+                merged = null; // Ownership transfers to ClipboardContent
+
+#pragma warning disable RS0030 // R10: offload PNG+DIB clipboard encoding & Win32 write off the UI thread so Ctrl+C on large pins never stalls
+                await System.Threading.Tasks.Task.Run(async () =>
+                {
+                    using var content = ClipboardHelper.CreateContentOwningImage(ownedBitmap);
+                    if (content != null && content.HasData)
+                    {
+                        await ClipboardHelper.SetClipboardDataAsync(content.Contents).ConfigureAwait(false);
+                    }
+                }).ConfigureAwait(false);
+#pragma warning restore RS0030
+
                 CinemaOsdWindow.ShowMessage($"已复制贴图至剪贴板 · {w} × {h}");
             }
             catch (Exception ex)
             {
+                merged?.Dispose();
                 Log.Error("Failed to copy pinned image", ex);
                 CinemaOsdWindow.ShowMessage("复制贴图失败", isError: true);
             }
@@ -1053,13 +1068,17 @@ namespace Greenshot.Pin
                     initialDir = Environment.GetFolderPath(Environment.SpecialFolder.MyPictures);
                 }
 
+                bool preferJpg = string.Equals(CoreConfig.OutputFileFormat, "jpg", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(CoreConfig.OutputFileFormat, "jpeg", StringComparison.OrdinalIgnoreCase);
+
                 var dlg = new SaveFileDialog
                 {
                     Title = "保存贴图",
                     InitialDirectory = initialDir,
-                    FileName = $"LumeShot_{DateTime.Now:yyyyMMdd_HHmmss}.png",
+                    FileName = $"LumeShot_{DateTime.Now:yyyyMMdd_HHmmss}.{(preferJpg ? "jpg" : "png")}",
                     Filter = "PNG 图片 (*.png)|*.png|JPEG 图片 (*.jpg;*.jpeg)|*.jpg;*.jpeg|BMP 位图 (*.bmp)|*.bmp",
-                    DefaultExt = ".png"
+                    FilterIndex = preferJpg ? 2 : 1,
+                    DefaultExt = preferJpg ? ".jpg" : ".png"
                 };
 
                 if (dlg.ShowDialog(this) != true)
@@ -1566,70 +1585,80 @@ namespace Greenshot.Pin
                 Math.Max(0.0, Math.Min(_pixelHeight, pt.Y)));
         }
 
-        private void ShowContextMenu()
+        internal ContextMenu BuildContextMenu()
         {
             var menu = ThemedMenu.CreateContextMenu();
 
-            AddItem(menu, "复制图片", "Ctrl+C", CopyMergedToClipboard);
-            AddItem(menu, "另存为...", "Ctrl+S", SaveMergedToFile);
-            AddItem(menu, "识别文字 (OCR)", "T", EnterOcrSelectMode);
-            AddItem(menu, _isAnnotating ? "退出标注模式" : "二次矢量标注", "Space", ToggleAnnotationMode);
+            // Group 1: Content Actions (4)
+            menu.Items.Add(ThemedMenu.CreateVectorItem("复制",
+                "M 5,2.5 H 12 A 1,1 0 0 1 13,3.5 V 11 A 1,1 0 0 1 12,12 H 6 A 1,1 0 0 1 5,11 Z M 3,5.5 V 12.5 A 1,1 0 0 0 4,13.5 H 10",
+                "Ctrl+C", CopyMergedToClipboard));
+            menu.Items.Add(ThemedMenu.CreateVectorItem("另存为",
+                "M 3,3 A 1,1 0 0 1 4,2 H 10.5 L 13,4.5 V 13 A 1,1 0 0 1 12,14 H 4 A 1,1 0 0 1 3,13 Z M 5.5,14 V 9.5 H 10.5 V 14 M 5.5,2 V 5.2 H 9.5",
+                "Ctrl+S", SaveMergedToFile));
+            menu.Items.Add(ThemedMenu.CreateVectorItem("识别文字",
+                "M 2,5 V 2 H 5 M 11,2 H 14 V 5 M 2,11 V 14 H 5 M 11,14 H 14 V 11 M 5,6.5 H 11 M 5,9.5 H 9",
+                "T", EnterOcrSelectMode));
+            menu.Items.Add(ThemedMenu.CreateVectorItem(_isAnnotating ? "退出标注" : "标注",
+                "M 11.2,2.8 L 13.2,4.8 L 5.5,12.5 L 2.5,13.5 L 3.5,10.5 Z",
+                "Space", ToggleAnnotationMode));
 
             menu.Items.Add(ThemedMenu.CreateSeparator());
 
-            AddItem(menu, "重置 100% 缩放", "1", () => SetZoom(1.0));
-            AddItem(menu, "顺时针旋转 90°", "R", Rotate90Clockwise);
-
-            var opacitySub = ThemedMenu.CreateItem($"透明度 ({Math.Round(_pinOpacity * 100):0}%)");
-            foreach (int pct in new[] { 100, 80, 60, 40, 20 })
+            // Group 2: Transform & Window (3 at rest; +1 dynamic reset when zoomed != 100%)
+            if (Math.Abs(_zoom - 1.0) >= 0.01)
             {
-                double val = pct / 100.0;
-                var opt = ThemedMenu.CreateCheckItem($"{pct}%", Math.Abs(_pinOpacity - val) < 0.05, _ => SetPinOpacity(val));
-                opacitySub.Items.Add(opt);
+                menu.Items.Add(ThemedMenu.CreateVectorItem($"还原 100% ({Math.Round(_zoom * 100):0}%)",
+                    "M 7.5,3 A 4.5,4.5 0 1 0 7.5,12 A 4.5,4.5 0 1 0 7.5,3 M 11,11 L 13.5,13.5",
+                    "1", () => SetZoom(1.0)));
             }
-            menu.Items.Add(opacitySub);
-
-            menu.Items.Add(ThemedMenu.CreateCheckItem("显示窗口阴影", _showShadow, SetShadowVisible));
-
-            var topItem = ThemedMenu.CreateCheckItem("置顶显示", Topmost, v =>
-            {
-                Topmost = v;
-                if (_toolbarWindow != null) _toolbarWindow.Topmost = v;
-                if (_ocrToolbarWindow != null) _ocrToolbarWindow.Topmost = v;
-            });
-            menu.Items.Add(topItem);
+            menu.Items.Add(ThemedMenu.CreateVectorItem("旋转 90°",
+                "M 12.5,8 A 4.8,4.8 0 1 1 10.5,4 M 12.5,3 V 6.5 H 9",
+                "R", Rotate90Clockwise));
 
             var passItem = ThemedMenu.CreateCheckItem("鼠标穿透", _isClickThrough, v =>
             {
                 SetClickThrough(v);
                 CinemaOsdWindow.ShowMessage(v ? "已开启鼠标穿透 · Alt+F3 恢复" : "已解除鼠标穿透");
             });
+            passItem.Icon = ThemedMenu.CreateVectorGlyph("M 3,2.5 L 7,13 L 8.8,8.8 L 13,7 Z");
             passItem.InputGestureText = "Ctrl+T";
             menu.Items.Add(passItem);
 
+            // Fold infrequent appearance & pin-level window switches into a clean submenu
+            var appearanceSub = ThemedMenu.CreateVectorItem("外观与置顶",
+                "M 3,4.5 H 13 M 3,8 H 13 M 3,11.5 H 13");
+            appearanceSub.Items.Add(ThemedMenu.CreateCheckItem("始终置顶", Topmost, v =>
+            {
+                Topmost = v;
+                if (_toolbarWindow != null) _toolbarWindow.Topmost = v;
+                if (_ocrToolbarWindow != null) _ocrToolbarWindow.Topmost = v;
+            }));
+            appearanceSub.Items.Add(ThemedMenu.CreateCheckItem("窗口阴影", _showShadow, SetShadowVisible));
+            appearanceSub.Items.Add(ThemedMenu.CreateSeparator());
+
+            var opacitySub = ThemedMenu.CreateItem($"透明度 ({Math.Round(_pinOpacity * 100):0}%)");
+            foreach (int pct in new[] { 100, 80, 60, 40, 20 })
+            {
+                double val = pct / 100.0;
+                opacitySub.Items.Add(ThemedMenu.CreateCheckItem($"{pct}%", Math.Abs(_pinOpacity - val) < 0.05, _ => SetPinOpacity(val)));
+            }
+            appearanceSub.Items.Add(opacitySub);
+            menu.Items.Add(appearanceSub);
+
             menu.Items.Add(ThemedMenu.CreateSeparator());
 
-            AddItem(menu, "隐藏全部贴图", "Shift+F3", PinManager.ToggleHideShowAll);
-            var restoreItem = AddItem(menu, "还原最近关闭的贴图", "Ctrl+Shift+F3", PinManager.RestoreLastClosed);
-            restoreItem.IsEnabled = PinManager.RestorableCount > 0;
-            AddItem(menu, "关闭此贴图", "Esc", Close);
-            if (PinManager.ActiveCount > 1)
-            {
-                AddItem(menu, "关闭全部贴图", null, () => PinManager.CloseAll(archive: true));
-            }
+            // Group 3: Close (1)
+            menu.Items.Add(ThemedMenu.CreateVectorItem("关闭",
+                "M 4.5,4.5 L 11.5,11.5 M 11.5,4.5 L 4.5,11.5",
+                "Esc", Close));
 
-            ThemedMenu.ShowAtCursor(menu);
+            return menu;
         }
 
-        private static MenuItem AddItem(ItemsControl parent, string text, string shortcut, Action action)
+        private void ShowContextMenu()
         {
-            var item = ThemedMenu.CreateItem(text, null, action);
-            if (!string.IsNullOrEmpty(shortcut))
-            {
-                item.InputGestureText = shortcut;
-            }
-            parent.Items.Add(item);
-            return item;
+            ThemedMenu.ShowAtCursor(BuildContextMenu());
         }
 
         #endregion

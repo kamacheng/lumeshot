@@ -716,9 +716,9 @@ namespace Greenshot.Capturing.Views
         /// </summary>
         private void Finish(bool selected)
         {
-            // Only wait for KeyUp on cancellation (e.g. Esc so fullscreen browser doesn't receive stray Esc KeyUp);
-            // when confirming a capture (Enter / Ctrl+C / Ctrl+S / F3), close immediately with zero release latency.
-            if (!selected && _keyInHandling != Key.None && !_closed)
+            // Only wait for KeyUp on Esc cancellation (so fullscreen browsers/games below don't receive stray Esc KeyUp);
+            // confirming captures and explicit quick-exit actions (e.g. C color copy) close immediately with zero release latency.
+            if (!selected && _keyInHandling == Key.Escape && !_closed)
             {
                 _finishKey = _keyInHandling;
                 _finishSelected = selected;
@@ -906,14 +906,7 @@ namespace Greenshot.Capturing.Views
             RegisterKey(this, Key.Space, ModifierKeys.None, () => Texts.Core.CaptureKeyRegionWindow,
                 // Region to window, every other tool back to region
                 () => SwitchTool(_activeTool == _regionTool ? _windowTool : _regionTool));
-            foreach (var (key, dx, dy) in new[] { (Key.W, 0, -1), (Key.A, -1, 0), (Key.S, 0, 1), (Key.D, 1, 0) })
-            {
-                RegisterPixelKey(key, ModifierKeys.None, () => string.Empty, () => MoveCursor(dx, dy));
-            }
-            foreach (var (key, dx, dy) in new[] { (Key.W, 0, -10), (Key.A, -10, 0), (Key.S, 0, 10), (Key.D, 10, 0) })
-            {
-                RegisterPixelKey(key, ModifierKeys.Shift, () => string.Empty, () => MoveCursor(dx, dy));
-            }
+            // Note: WASD / Shift+WASD 1px/10px cursor nudges are handled in TryHandleWasdCursorMove so Key.D never conflicts with WindowCaptureTool.Attach
             foreach (var (key, dx, dy) in new[] { (Key.Up, 0, -1), (Key.Down, 0, 1), (Key.Left, -1, 0), (Key.Right, 1, 0) })
             {
                 RegisterPixelKey(key, ModifierKeys.None, () => string.Empty, () => MoveCursor(dx, dy));
@@ -940,6 +933,7 @@ namespace Greenshot.Capturing.Views
             {
                 Conf.ZoomerEnabled = !Conf.ZoomerEnabled;
                 UpdateZoomerVisibility();
+                try { IniConfigRegistry.Get()?.Save(); } catch { }
             });
             if (_liveAllowed)
             {

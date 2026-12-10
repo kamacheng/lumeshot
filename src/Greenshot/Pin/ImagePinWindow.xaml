@@ -12,9 +12,9 @@
         Topmost="True"
         WindowStartupLocation="Manual"
         UseLayoutRounding="True"
-        SnapsToDevicePixels="False"
+        SnapsToDevicePixels="True"
         RenderOptions.EdgeMode="Unspecified"
-        TextOptions.TextFormattingMode="Ideal"
+        TextOptions.TextFormattingMode="Display"
         TextOptions.TextRenderingMode="Grayscale">
     <Grid Margin="10">
         <!-- Always-on alpha=2 hit floor OUTSIDE animated visual layer so Win32 hit-testing never drops at t=0ms or 10% opacity -->
@@ -27,7 +27,7 @@
             <!-- Dedicated sibling drop shadow (NEVER wraps the image or annotations so pixels stay 100% razor sharp) -->
             <Border x:Name="ShadowLayer"
                     Background="#A0000000"
-                    CornerRadius="2"
+                    CornerRadius="0"
                     IsHitTestVisible="False">
                 <Border.Effect>
                     <DropShadowEffect Color="#000000" BlurRadius="16" ShadowDepth="3" Opacity="0.46" Direction="270" />
@@ -81,9 +81,9 @@
                     HorizontalAlignment="Left"
                     VerticalAlignment="Top"
                     Margin="8,8,0,0"
-                    Padding="8,3"
-                    CornerRadius="6"
-                    Background="#E0121216"
+                    Padding="7,3"
+                    CornerRadius="0"
+                    Background="#E4121318"
                     BorderBrush="#42FFFFFF"
                     BorderThickness="1"
                     Opacity="0"

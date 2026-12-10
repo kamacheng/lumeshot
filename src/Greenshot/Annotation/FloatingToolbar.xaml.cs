@@ -68,9 +68,9 @@ namespace Greenshot.Annotation
                 SwatchDark
             };
 
-            // Exact rounded-corner clipping for edge-to-edge frosted glass blur layers
-            MainGlassClip.SizeChanged += (s, e) => UpdateRoundedClip(MainGlassClip, e.NewSize, 11.0);
-            PropGlassClip.SizeChanged += (s, e) => UpdateRoundedClip(PropGlassClip, e.NewSize, 10.0);
+            // Exact 0px sharp rectangular clipping for edge-to-edge frosted glass blur layers
+            MainGlassClip.SizeChanged += (s, e) => UpdateRoundedClip(MainGlassClip, e.NewSize, 0.0);
+            PropGlassClip.SizeChanged += (s, e) => UpdateRoundedClip(PropGlassClip, e.NewSize, 0.0);
 
             // Swallow clicks on container gaps so CaptureWindow underneath never starts drags/cancels
             MouseLeftButtonDown += (s, e) => e.Handled = true;
@@ -168,9 +168,9 @@ namespace Greenshot.Annotation
         {
             double s = Math.Max(0.5, dpiScale);
             double t = Math.Max(0.0, Math.Min(1.0, frostStrength / 100.0));
-            // Smoked obsidian tint alpha: 0xDF (matte) down to 0xA8 (airy crystal glass)
-            byte tintAlpha = (byte)Math.Round(0xDF - t * (0xDF - 0xA8));
-            var tintBrush = new SolidColorBrush(Color.FromArgb(tintAlpha, 0x14, 0x14, 0x18));
+            // High-contrast deep obsidian tint: 0xF5 (matte) down to 0xD8 (subtle glass) — stays razor-sharp even over pure white windows
+            byte tintAlpha = (byte)Math.Round(0xF5 - t * (0xF5 - 0xD8));
+            var tintBrush = new SolidColorBrush(Color.FromArgb(tintAlpha, 0x10, 0x12, 0x16));
             tintBrush.Freeze();
             MainGlassTintRect.Fill = tintBrush;
             PropGlassTintRect.Fill = tintBrush;

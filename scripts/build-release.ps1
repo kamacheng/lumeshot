@@ -28,9 +28,9 @@ if (-not (Test-Path $LauncherCs)) {
 $running = Get-Process -Name 'LumeShot' -ErrorAction SilentlyContinue
 if ($running) {
     Write-Host '-> Stopping running LumeShot instance...' -ForegroundColor Yellow
-    $existingExe = Join-Path $BinOut 'LumeShot.exe'
-    if (Test-Path $existingExe) {
-        & $existingExe --exit 2>$null
+    $runningExe = $running | ForEach-Object { try { $_.Path } catch { $null } } | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+    if ($runningExe) {
+        & $runningExe --exit 2>$null
         Start-Sleep -Milliseconds 900
     }
     Get-Process -Name 'LumeShot' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
@@ -106,10 +106,9 @@ UserValuesOnly=True
 [Core]
 Language=zh-CN
 Theme=Dark
-FrostStrength=50
+FrostStrength=35
 RegionHotkey=F1
 FullscreenHotkey=Alt + F1
-LastregionHotkey=Shift + F1
 ClipboardHotkey=F3
 "@
 $utf8NoBom = New-Object System.Text.UTF8Encoding($false)

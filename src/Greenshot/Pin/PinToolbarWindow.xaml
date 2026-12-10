@@ -11,9 +11,9 @@
         ShowActivated="False"
         Topmost="True"
         UseLayoutRounding="True"
-        SnapsToDevicePixels="False"
+        SnapsToDevicePixels="True"
         RenderOptions.EdgeMode="Unspecified"
-        TextOptions.TextFormattingMode="Ideal"
+        TextOptions.TextFormattingMode="Display"
         TextOptions.TextRenderingMode="Grayscale">
     <Grid Margin="14,10,14,18">
         <anno:FloatingToolbar x:Name="Toolbar" />

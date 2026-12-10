@@ -295,6 +295,14 @@ namespace Greenshot.Base.Core
         }
 
         /// <summary>
+        /// Set text to the clipboard asynchronously via native Win32 clipboard (non-blocking, no OLE flush stalls).
+        /// </summary>
+        public static Task SetClipboardDataAsync(string text, CancellationToken cancellationToken = default)
+        {
+            return SetClipboardDataAsync(new ClipboardContents().AddUnicodeString(text ?? string.Empty), cancellationToken: cancellationToken);
+        }
+
+        /// <summary>
         /// Attempts to set text on the clipboard. Returns true on success, or false with an errorMessage on failure.
         /// </summary>
         public static bool TrySetClipboardData(string text, out string errorMessage)

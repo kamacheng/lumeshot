@@ -8,6 +8,8 @@
         <Setter Property="OverridesDefaultStyle" Value="True"/>
         <Setter Property="SnapsToDevicePixels" Value="True"/>
         <Setter Property="UseLayoutRounding" Value="True"/>
+        <Setter Property="TextOptions.TextFormattingMode" Value="Display"/>
+        <Setter Property="TextOptions.TextRenderingMode" Value="Grayscale"/>
         <Setter Property="HasDropShadow" Value="False"/>
         <Setter Property="Grid.IsSharedSizeScope" Value="True"/>
         <Setter Property="FontFamily" Value="Segoe UI Variable Text, Microsoft YaHei UI, Segoe UI"/>
@@ -18,15 +20,20 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ContextMenu">
-                    <Border Margin="10,8,10,12" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                            BorderThickness="1" CornerRadius="{DynamicResource GreenshotMenu.CornerRadius}" Padding="4,5">
-                        <Border.Effect>
-                            <DropShadowEffect Color="#000000" BlurRadius="18" ShadowDepth="4" Direction="270" Opacity="0.42"/>
-                        </Border.Effect>
-                        <ScrollViewer CanContentScroll="True" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                            <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Cycle"/>
-                        </ScrollViewer>
-                    </Border>
+                    <!-- Dedicated sibling shadow layer so menu text and vector icons never get bitmap-rasterized by DropShadowEffect -->
+                    <Grid Margin="10,8,10,12">
+                        <Border Background="#99000000" CornerRadius="{DynamicResource GreenshotMenu.CornerRadius}" IsHitTestVisible="False">
+                            <Border.Effect>
+                                <DropShadowEffect Color="#000000" BlurRadius="18" ShadowDepth="4" Direction="270" Opacity="0.42"/>
+                            </Border.Effect>
+                        </Border>
+                        <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="1" CornerRadius="{DynamicResource GreenshotMenu.CornerRadius}" Padding="4,5">
+                            <ScrollViewer CanContentScroll="True" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Cycle"/>
+                            </ScrollViewer>
+                        </Border>
+                    </Grid>
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
@@ -60,7 +67,7 @@
                                 <ColumnDefinition Width="14"/>
                             </Grid.ColumnDefinitions>
                             <Grid Grid.Column="0" MinWidth="20" Margin="2,0,10,0" VerticalAlignment="Center">
-                                <Border x:Name="CheckBackground" Visibility="Collapsed" CornerRadius="4" Margin="-2"
+                                <Border x:Name="CheckBackground" Visibility="Collapsed" CornerRadius="0" Margin="-2"
                                         Background="{DynamicResource GreenshotMenu.CheckBackground}"
                                         BorderBrush="{DynamicResource GreenshotMenu.Border}" BorderThickness="1"/>
                                 <ContentPresenter x:Name="IconPresenter" ContentSource="Icon" HorizontalAlignment="Center" VerticalAlignment="Center"/>
@@ -72,20 +79,27 @@
                             <TextBlock x:Name="ShortcutText" Grid.Column="2" Text="{TemplateBinding InputGestureText}" VerticalAlignment="Center" Margin="0,0,4,0"
                                        FontSize="11.5" Typography.NumeralAlignment="Tabular"
                                        Foreground="{DynamicResource GreenshotMenu.Muted}"/>
-                            <Path x:Name="SubmenuArrow" Grid.Column="3" Visibility="Collapsed" Data="M 0,0 L 4,3.5 L 0,7 Z" Fill="{DynamicResource GreenshotMenu.Muted}"
+                            <Path x:Name="SubmenuArrow" Grid.Column="3" Visibility="Collapsed" Data="M 0.5,0.5 L 3.8,3.8 L 0.5,7.1"
+                                  Stroke="{DynamicResource GreenshotMenu.Muted}" StrokeThickness="1.25"
+                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
                                   HorizontalAlignment="Center" VerticalAlignment="Center"/>
                             <Popup x:Name="PART_Popup" Placement="Right" HorizontalOffset="-4" VerticalOffset="-10" AllowsTransparency="True" Focusable="False"
                                    PopupAnimation="Fade" IsOpen="{Binding IsSubmenuOpen, RelativeSource={RelativeSource TemplatedParent}}">
-                                <Border Margin="10,8,10,12" Background="{DynamicResource GreenshotMenu.Background}"
-                                        BorderBrush="{DynamicResource GreenshotMenu.Border}"
-                                        BorderThickness="1" CornerRadius="{DynamicResource GreenshotMenu.CornerRadius}" Padding="4,5">
-                                    <Border.Effect>
-                                        <DropShadowEffect Color="#000000" BlurRadius="18" ShadowDepth="4" Direction="270" Opacity="0.42"/>
-                                    </Border.Effect>
-                                    <ScrollViewer CanContentScroll="True" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                                        <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Cycle" Grid.IsSharedSizeScope="True"/>
-                                    </ScrollViewer>
-                                </Border>
+                                <Grid Margin="10,8,10,12" UseLayoutRounding="True" SnapsToDevicePixels="True"
+                                      TextOptions.TextFormattingMode="Display" TextOptions.TextRenderingMode="Grayscale">
+                                    <Border Background="#99000000" CornerRadius="{DynamicResource GreenshotMenu.CornerRadius}" IsHitTestVisible="False">
+                                        <Border.Effect>
+                                            <DropShadowEffect Color="#000000" BlurRadius="18" ShadowDepth="4" Direction="270" Opacity="0.42"/>
+                                        </Border.Effect>
+                                    </Border>
+                                    <Border Background="{DynamicResource GreenshotMenu.Background}"
+                                            BorderBrush="{DynamicResource GreenshotMenu.Border}"
+                                            BorderThickness="1" CornerRadius="{DynamicResource GreenshotMenu.CornerRadius}" Padding="4,5">
+                                        <ScrollViewer CanContentScroll="True" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                            <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Cycle" Grid.IsSharedSizeScope="True"/>
+                                        </ScrollViewer>
+                                    </Border>
+                                </Grid>
                             </Popup>
                         </Grid>
                     </Border>

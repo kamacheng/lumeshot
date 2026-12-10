@@ -140,8 +140,9 @@
         <!-- Panels of tools and overlays, each moved by its transform -->
         <!-- Anti-aliased + Ideal/Grayscale typography so the K key-help panel matches LumeShot's crisp studio glass UI -->
         <Canvas x:Name="PanelHost"
+                SnapsToDevicePixels="True"
                 RenderOptions.EdgeMode="Unspecified"
-                TextOptions.TextFormattingMode="Ideal"
+                TextOptions.TextFormattingMode="Display"
                 TextOptions.TextRenderingMode="Grayscale" />
 
         <!-- The zoomer: drawn with its top left corner at 0,0, moved next to the cursor and scaled out of it -->
@@ -173,33 +174,33 @@
             <!-- LumeShot live color picker badge anchored beneath the magnifier -->
             <Grid x:Name="ColorPickerBadge"
                   Visibility="Collapsed"
-                  SnapsToDevicePixels="False"
+                  SnapsToDevicePixels="True"
                   UseLayoutRounding="True"
                   RenderOptions.EdgeMode="Unspecified"
                   RenderOptions.BitmapScalingMode="HighQuality"
-                  TextOptions.TextFormattingMode="Ideal"
+                  TextOptions.TextFormattingMode="Display"
                   TextOptions.TextRenderingMode="Grayscale">
                 <!-- Sibling shadow layer (never wraps text) -->
-                <Border Background="#88000000" CornerRadius="9" IsHitTestVisible="False">
+                <Border Background="#88000000" CornerRadius="0" IsHitTestVisible="False">
                     <Border.Effect>
                         <DropShadowEffect Color="#000000" BlurRadius="14" ShadowDepth="3" Opacity="0.45" Direction="270" />
                     </Border.Effect>
                 </Border>
-                <Border Background="#DE141418"
+                <Border Background="#E2131419"
                         BorderThickness="1"
-                        CornerRadius="9"
+                        CornerRadius="0"
                         Padding="9,6">
                     <Border.BorderBrush>
                         <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                            <GradientStop Color="#52FFFFFF" Offset="0" />
-                            <GradientStop Color="#16FFFFFF" Offset="1" />
+                            <GradientStop Color="#56FFFFFF" Offset="0" />
+                            <GradientStop Color="#18FFFFFF" Offset="1" />
                         </LinearGradientBrush>
                     </Border.BorderBrush>
                     <StackPanel Orientation="Vertical">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <Border x:Name="ColorSwatchBorder"
                                     Width="13" Height="13"
-                                    CornerRadius="3.5"
+                                    CornerRadius="0"
                                     BorderBrush="#66FFFFFF"
                                     BorderThickness="1"
                                     Margin="0,0,7,0"
@@ -212,7 +213,7 @@
                                        FontWeight="SemiBold"
                                        VerticalAlignment="Center" />
                             <Border Background="#24FFFFFF"
-                                    CornerRadius="4"
+                                    CornerRadius="0"
                                     Padding="5,1"
                                     Margin="7,0,0,0"
                                     VerticalAlignment="Center">
@@ -248,21 +249,21 @@
         <Grid x:Name="EditSizePill"
               Visibility="Collapsed"
               IsHitTestVisible="False"
-              SnapsToDevicePixels="False"
+              SnapsToDevicePixels="True"
               UseLayoutRounding="True"
               RenderOptions.EdgeMode="Unspecified"
               RenderOptions.BitmapScalingMode="HighQuality"
-              TextOptions.TextFormattingMode="Ideal"
+              TextOptions.TextFormattingMode="Display"
               TextOptions.TextRenderingMode="Grayscale">
-            <Border Background="#80000000" CornerRadius="7" IsHitTestVisible="False">
+            <Border Background="#80000000" CornerRadius="0" IsHitTestVisible="False">
                 <Border.Effect>
                     <DropShadowEffect Color="#000000" BlurRadius="12" ShadowDepth="2" Opacity="0.40" Direction="270" />
                 </Border.Effect>
             </Border>
-            <Border Background="#D8141418"
+            <Border Background="#E0131419"
                     BorderThickness="1"
-                    CornerRadius="7"
-                    Padding="8,3.5">
+                    CornerRadius="0"
+                    Padding="8,3">
                 <Border.BorderBrush>
                     <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
                         <GradientStop Color="#50FFFFFF" Offset="0" />
@@ -289,16 +290,18 @@
         <anno:FloatingToolbar x:Name="ToolbarHost"
                               Visibility="Collapsed"
                               InputMethod.IsInputMethodEnabled="False"
+                              SnapsToDevicePixels="True"
                               RenderOptions.EdgeMode="Unspecified"
                               RenderOptions.BitmapScalingMode="HighQuality"
-                              TextOptions.TextFormattingMode="Ideal"
+                              TextOptions.TextFormattingMode="Display"
                               TextOptions.TextRenderingMode="Grayscale" />
 
         <ocr:OcrActionToolbar x:Name="OcrToolbarHost"
                               Visibility="Collapsed"
+                              SnapsToDevicePixels="True"
                               RenderOptions.EdgeMode="Unspecified"
                               RenderOptions.BitmapScalingMode="HighQuality"
-                              TextOptions.TextFormattingMode="Ideal"
+                              TextOptions.TextFormattingMode="Display"
                               TextOptions.TextRenderingMode="Grayscale" />
     </Canvas>
 </Window>

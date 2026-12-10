@@ -282,7 +282,7 @@ namespace Greenshot.Pin
 
             bool isDark = ThemeManager.Instance.IsDarkTheme;
             _glassBackdrop = new CompositionGlassBackdrop();
-            _glassBackdrop.Attach(this, isDark, CoreConfig.FrostStrength, smallCorners: false);
+            _glassBackdrop.Attach(this, isDark, CoreConfig.FrostStrength, squareCorners: true);
             ApplyThemeChrome();
         }
 
@@ -762,33 +762,56 @@ namespace Greenshot.Pin
 
         private void CopyTextToClipboard()
         {
+            string textToCopy = _text ?? string.Empty;
+            var uiDispatcher = Dispatcher;
+            _ = CopyTextPinAsync(textToCopy, uiDispatcher);
+        }
+
+        private static async System.Threading.Tasks.Task CopyTextPinAsync(string textToCopy, System.Windows.Threading.Dispatcher uiDispatcher)
+        {
             try
             {
-                Clipboard.SetDataObject(_text, true);
-                CinemaOsdWindow.ShowMessage("已复制便签文本");
+#pragma warning disable RS0030 // R10: offload native Win32 clipboard write off the UI thread so Ctrl+C on text pins never stalls
+                await System.Threading.Tasks.Task.Run(() => Greenshot.Base.Core.ClipboardHelper.SetClipboardDataAsync(textToCopy)).ConfigureAwait(false);
+#pragma warning restore RS0030
+                void ShowOk() => CinemaOsdWindow.ShowMessage("已复制便签文本");
+                if (uiDispatcher != null && !uiDispatcher.HasShutdownStarted)
+                {
+                    _ = uiDispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, new Action(ShowOk));
+                }
+                else
+                {
+                    ShowOk();
+                }
             }
             catch (Exception ex)
             {
                 Log.Warn("Failed to copy text pin content", ex);
-                try
-                {
-                    System.Windows.Forms.Clipboard.SetText(_text);
-                    CinemaOsdWindow.ShowMessage("已复制便签文本");
-                }
-                catch { }
             }
         }
 
-        private void ShowContextMenu()
+        internal ContextMenu BuildContextMenu()
         {
             var menu = ThemedMenu.CreateContextMenu();
-            AddItem(menu, "复制文本", "Ctrl+C", CopyTextToClipboard);
-            AddItem(menu, "编辑文本", "双击", BeginInlineEdit);
-            AddItem(menu, "重置默认字号", "1", () => SetFontSize(DefaultFontSize));
+
+            // Group 1: Content Actions (2 at rest; +1 dynamic reset when font size != default)
+            menu.Items.Add(ThemedMenu.CreateVectorItem("复制",
+                "M 5,2.5 H 12 A 1,1 0 0 1 13,3.5 V 11 A 1,1 0 0 1 12,12 H 6 A 1,1 0 0 1 5,11 Z M 3,5.5 V 12.5 A 1,1 0 0 0 4,13.5 H 10",
+                "Ctrl+C", CopyTextToClipboard));
+            menu.Items.Add(ThemedMenu.CreateVectorItem("编辑",
+                "M 11.2,2.8 L 13.2,4.8 L 5.5,12.5 L 2.5,13.5 L 3.5,10.5 Z",
+                "双击", BeginInlineEdit));
+            if (Math.Abs(_noteFontSize - DefaultFontSize) >= 0.5)
+            {
+                menu.Items.Add(ThemedMenu.CreateVectorItem("还原字号",
+                    "M 3.5,4 V 3 H 12.5 V 4 M 8,3 V 13 M 6,13 H 10",
+                    "1", () => SetFontSize(DefaultFontSize)));
+            }
 
             menu.Items.Add(ThemedMenu.CreateSeparator());
 
-            menu.Items.Add(ThemedMenu.CreateCheckItem("置顶显示", Topmost, v =>
+            // Group 2: Window State (2)
+            menu.Items.Add(ThemedMenu.CreateCheckItem("始终置顶", Topmost, v =>
             {
                 Topmost = v;
                 _glassBackdrop?.SyncBoundsAndZOrder(forceShow: true);
@@ -798,32 +821,23 @@ namespace Greenshot.Pin
                 SetClickThrough(v);
                 CinemaOsdWindow.ShowMessage(v ? "已开启鼠标穿透 · Alt+F3 恢复" : "已解除鼠标穿透");
             });
+            passItem.Icon = ThemedMenu.CreateVectorGlyph("M 3,2.5 L 7,13 L 8.8,8.8 L 13,7 Z");
             passItem.InputGestureText = "Ctrl+T";
             menu.Items.Add(passItem);
 
             menu.Items.Add(ThemedMenu.CreateSeparator());
 
-            AddItem(menu, "隐藏全部贴图", "Shift+F3", PinManager.ToggleHideShowAll);
-            var restoreItem = AddItem(menu, "还原最近关闭的贴图", "Ctrl+Shift+F3", PinManager.RestoreLastClosed);
-            restoreItem.IsEnabled = PinManager.RestorableCount > 0;
-            AddItem(menu, "关闭此贴图", "Esc", Close);
-            if (PinManager.ActiveCount > 1)
-            {
-                AddItem(menu, "关闭全部贴图", null, () => PinManager.CloseAll(archive: true));
-            }
+            // Group 3: Close (1)
+            menu.Items.Add(ThemedMenu.CreateVectorItem("关闭",
+                "M 4.5,4.5 L 11.5,11.5 M 11.5,4.5 L 4.5,11.5",
+                "Esc", Close));
 
-            ThemedMenu.ShowAtCursor(menu);
+            return menu;
         }
 
-        private static MenuItem AddItem(ItemsControl parent, string text, string shortcut, Action action)
+        private void ShowContextMenu()
         {
-            var item = ThemedMenu.CreateItem(text, null, action);
-            if (!string.IsNullOrEmpty(shortcut))
-            {
-                item.InputGestureText = shortcut;
-            }
-            parent.Items.Add(item);
-            return item;
+            ThemedMenu.ShowAtCursor(BuildContextMenu());
         }
     }
 }

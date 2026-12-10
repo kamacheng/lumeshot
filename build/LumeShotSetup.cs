@@ -39,7 +39,7 @@ namespace LumeShotSetup
         public const int DWMWA_BORDER_COLOR = 34;
         public const int DWMWA_CAPTION_COLOR = 35;
         public const int DWMWA_SYSTEMBACKDROP_TYPE = 38;
-        public const uint DWMWCP_ROUND = 2;
+        public const uint DWMWCP_DONOTROUND = 1;
         public const uint DWMWA_COLOR_NONE = 0xFFFFFFFE;
         public const uint DWMSBT_TRANSIENTWINDOW = 3; // True Windows 11 Acrylic
         public const uint SWP_NOSIZE = 0x0001;
@@ -646,7 +646,7 @@ namespace LumeShotSetup
             FontFamily = new FontFamily("Segoe UI Variable Text, Microsoft YaHei UI, Segoe UI");
             SnapsToDevicePixels = true;
             UseLayoutRounding = true;
-            TextOptions.SetTextFormattingMode(this, TextFormattingMode.Ideal);
+            TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
             TextOptions.SetTextRenderingMode(this, TextRenderingMode.Grayscale);
 
             SourceInitialized += OnSourceInitialized;
@@ -676,8 +676,8 @@ namespace LumeShotSetup
             uint dark = 1;
             Native.DwmSetWindowAttribute(hwnd, Native.DWMWA_USE_IMMERSIVE_DARK_MODE, ref dark, 4);
 
-            uint round = Native.DWMWCP_ROUND;
-            Native.DwmSetWindowAttribute(hwnd, Native.DWMWA_WINDOW_CORNER_PREFERENCE, ref round, 4);
+            uint sharp = Native.DWMWCP_DONOTROUND;
+            Native.DwmSetWindowAttribute(hwnd, Native.DWMWA_WINDOW_CORNER_PREFERENCE, ref sharp, 4);
 
             uint border = 0x00464242;
             Native.DwmSetWindowAttribute(hwnd, Native.DWMWA_BORDER_COLOR, ref border, 4);
@@ -839,7 +839,7 @@ namespace LumeShotSetup
                 Background = new SolidColorBrush(Color.FromArgb(12, 255, 255, 255)),
                 BorderBrush = new SolidColorBrush(Color.FromArgb(24, 255, 255, 255)),
                 BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(6),
+                CornerRadius = new CornerRadius(0),
                 Height = 36,
                 Padding = new Thickness(12, 0, 4, 0)
             };
@@ -1045,7 +1045,7 @@ namespace LumeShotSetup
             _progTrack.Children.Add(new Border
             {
                 Height = 3,
-                CornerRadius = new CornerRadius(1.5),
+                CornerRadius = new CornerRadius(0),
                 Background = new SolidColorBrush(Color.FromArgb(26, 255, 255, 255))
             });
             _progFill = new Border
@@ -1053,7 +1053,7 @@ namespace LumeShotSetup
                 Height = 3,
                 Width = 0,
                 HorizontalAlignment = HorizontalAlignment.Left,
-                CornerRadius = new CornerRadius(1.5),
+                CornerRadius = new CornerRadius(0),
                 Background = new SolidColorBrush(Color.FromArgb(236, 255, 255, 255))
             };
             _progTrack.Children.Add(_progFill);
@@ -1115,7 +1115,7 @@ namespace LumeShotSetup
             {
                 Width = 40,
                 Height = 40,
-                CornerRadius = new CornerRadius(20),
+                CornerRadius = new CornerRadius(0),
                 Background = new SolidColorBrush(Color.FromArgb(14, 255, 255, 255)),
                 BorderBrush = new SolidColorBrush(Color.FromArgb(41, 255, 255, 255)),
                 BorderThickness = new Thickness(1),
@@ -1389,7 +1389,7 @@ namespace LumeShotSetup
             var bd = new FrameworkElementFactory(typeof(Border));
             bd.Name = "bd";
             bd.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(Button.BackgroundProperty));
-            bd.SetValue(Border.CornerRadiusProperty, new CornerRadius(0, 7, 0, 0));
+            bd.SetValue(Border.CornerRadiusProperty, new CornerRadius(0));
 
             var xPath = new FrameworkElementFactory(typeof(System.Windows.Shapes.Path));
             xPath.Name = "xpath";
@@ -1511,7 +1511,7 @@ namespace LumeShotSetup
             bd.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(Button.BackgroundProperty));
             bd.SetValue(Border.BorderBrushProperty, new TemplateBindingExtension(Button.BorderBrushProperty));
             bd.SetValue(Border.BorderThicknessProperty, new TemplateBindingExtension(Button.BorderThicknessProperty));
-            bd.SetValue(Border.CornerRadiusProperty, new CornerRadius(cornerRadius));
+            bd.SetValue(Border.CornerRadiusProperty, new CornerRadius(0));
             bd.SetValue(Border.PaddingProperty, new TemplateBindingExtension(Button.PaddingProperty));
 
             var cp = new FrameworkElementFactory(typeof(ContentPresenter));
@@ -1621,7 +1621,7 @@ namespace LumeShotSetup
             track.Name = "track";
             track.SetValue(Border.WidthProperty, 34.0);
             track.SetValue(Border.HeightProperty, 18.0);
-            track.SetValue(Border.CornerRadiusProperty, new CornerRadius(9));
+            track.SetValue(Border.CornerRadiusProperty, new CornerRadius(0));
             track.SetValue(Border.BackgroundProperty, new SolidColorBrush(Color.FromArgb(31, 255, 255, 255)));
             track.SetValue(Border.BorderBrushProperty, new SolidColorBrush(Color.FromArgb(36, 255, 255, 255)));
             track.SetValue(Border.BorderThicknessProperty, new Thickness(1));
@@ -1631,7 +1631,7 @@ namespace LumeShotSetup
             thumb.Name = "thumb";
             thumb.SetValue(Border.WidthProperty, 12.0);
             thumb.SetValue(Border.HeightProperty, 12.0);
-            thumb.SetValue(Border.CornerRadiusProperty, new CornerRadius(6));
+            thumb.SetValue(Border.CornerRadiusProperty, new CornerRadius(0));
             thumb.SetValue(Border.HorizontalAlignmentProperty, HorizontalAlignment.Left);
             thumb.SetValue(Border.VerticalAlignmentProperty, VerticalAlignment.Center);
             thumb.SetValue(Border.BackgroundProperty, new SolidColorBrush(Color.FromArgb(143, 255, 255, 255)));

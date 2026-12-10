@@ -2,71 +2,67 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="LumeShot"
-        Width="544"
-        Height="492"
+        Width="488"
+        Height="408"
         ResizeMode="NoResize"
         WindowStyle="None"
         AllowsTransparency="True"
         Background="Transparent"
         ShowInTaskbar="True"
         WindowStartupLocation="CenterScreen"
-        SnapsToDevicePixels="False"
+        SnapsToDevicePixels="True"
         UseLayoutRounding="True"
         RenderOptions.EdgeMode="Unspecified"
-        TextOptions.TextFormattingMode="Ideal"
+        TextOptions.TextFormattingMode="Display"
         TextOptions.TextRenderingMode="Grayscale"
         FontFamily="Segoe UI Variable Text, Microsoft YaHei UI, Segoe UI"
         FontSize="13">
 
     <Window.Resources>
-        <!-- Plain Frame Obsidian Dark Open-Glass Tokens -->
+        <!-- Smoked Obsidian Open-Glass Tokens (high contrast over both dark desktops and white web pages) -->
         <SolidColorBrush x:Key="PfWindowBg" Color="#01000000"/>
         <LinearGradientBrush x:Key="PfSpecularBorder" StartPoint="0,0" EndPoint="0,1">
-            <GradientStop Color="#4CFFFFFF" Offset="0"/>
-            <GradientStop Color="#26FFFFFF" Offset="0.38"/>
-            <GradientStop Color="#14FFFFFF" Offset="1"/>
+            <GradientStop Color="#52FFFFFF" Offset="0"/>
+            <GradientStop Color="#28FFFFFF" Offset="0.38"/>
+            <GradientStop Color="#16FFFFFF" Offset="1"/>
         </LinearGradientBrush>
-        <SolidColorBrush x:Key="PfTextPrimary" Color="#F2FFFFFF"/>
-        <SolidColorBrush x:Key="PfTextSecondary" Color="#C0FFFFFF"/>
-        <SolidColorBrush x:Key="PfTextMuted" Color="#78FFFFFF"/>
-        <SolidColorBrush x:Key="PfTextHint" Color="#56FFFFFF"/>
-        <SolidColorBrush x:Key="PfHeaderDivider" Color="#1AFFFFFF"/>
-        <SolidColorBrush x:Key="PfDivider" Color="#12FFFFFF"/>
-        <SolidColorBrush x:Key="PfAccentBar" Color="#F4FFFFFF"/>
-        <SolidColorBrush x:Key="PfGhostBg" Color="#10FFFFFF"/>
-        <SolidColorBrush x:Key="PfGhostBorder" Color="#1EFFFFFF"/>
-        <SolidColorBrush x:Key="PfPillSelectedBg" Color="#26FFFFFF"/>
-        <SolidColorBrush x:Key="PfPillSelectedFg" Color="#F8FFFFFF"/>
-        <SolidColorBrush x:Key="PfControlHover" Color="#18FFFFFF"/>
-        <SolidColorBrush x:Key="PfControlPressed" Color="#0EFFFFFF"/>
-        <SolidColorBrush x:Key="PfSliderTrack" Color="#2EFFFFFF"/>
-        <SolidColorBrush x:Key="PfSliderFill" Color="#ECFFFFFF"/>
+        <SolidColorBrush x:Key="PfTextPrimary" Color="#F6FFFFFF"/>
+        <SolidColorBrush x:Key="PfTextSecondary" Color="#D4FFFFFF"/>
+        <SolidColorBrush x:Key="PfTextMuted" Color="#A2FFFFFF"/>
+        <SolidColorBrush x:Key="PfTextHint" Color="#78FFFFFF"/>
+        <SolidColorBrush x:Key="PfHeaderDivider" Color="#1EFFFFFF"/>
+        <SolidColorBrush x:Key="PfDivider" Color="#16FFFFFF"/>
+        <SolidColorBrush x:Key="PfAccentBar" Color="#F6FFFFFF"/>
+        <SolidColorBrush x:Key="PfGhostBg" Color="#14FFFFFF"/>
+        <SolidColorBrush x:Key="PfGhostBorder" Color="#24FFFFFF"/>
+        <SolidColorBrush x:Key="PfPillSelectedBg" Color="#2CFFFFFF"/>
+        <SolidColorBrush x:Key="PfPillSelectedFg" Color="#FFFFFFFF"/>
+        <SolidColorBrush x:Key="PfControlHover" Color="#1CFFFFFF"/>
+        <SolidColorBrush x:Key="PfControlPressed" Color="#10FFFFFF"/>
+        <SolidColorBrush x:Key="PfSliderTrack" Color="#34FFFFFF"/>
+        <SolidColorBrush x:Key="PfSliderFill" Color="#F0FFFFFF"/>
         <SolidColorBrush x:Key="PfSliderThumb" Color="#FFFFFFFF"/>
-        <SolidColorBrush x:Key="PfSwitchTrackOff" Color="#1CFFFFFF"/>
-        <SolidColorBrush x:Key="PfSwitchBorderOff" Color="#26FFFFFF"/>
-        <SolidColorBrush x:Key="PfSwitchTrackOn" Color="#E6EEEEF2"/>
-        <SolidColorBrush x:Key="PfSwitchBorderOn" Color="#F2FFFFFF"/>
-        <SolidColorBrush x:Key="PfSwitchThumbOff" Color="#92FFFFFF"/>
+        <SolidColorBrush x:Key="PfSwitchTrackOff" Color="#20FFFFFF"/>
+        <SolidColorBrush x:Key="PfSwitchBorderOff" Color="#2EFFFFFF"/>
+        <SolidColorBrush x:Key="PfSwitchTrackOn" Color="#ECF0F4F8"/>
+        <SolidColorBrush x:Key="PfSwitchBorderOn" Color="#F8FFFFFF"/>
+        <SolidColorBrush x:Key="PfSwitchThumbOff" Color="#A6FFFFFF"/>
         <SolidColorBrush x:Key="PfSwitchThumbOn" Color="#FF14161A"/>
-        <SolidColorBrush x:Key="PfKeycapBg" Color="#14FFFFFF"/>
-        <SolidColorBrush x:Key="PfKeycapBorder" Color="#26FFFFFF"/>
-        <SolidColorBrush x:Key="PfKeycapRecordingBg" Color="#2CFFFFFF"/>
-        <SolidColorBrush x:Key="PfBadgeHdrBg" Color="#22FFFFFF"/>
-        <SolidColorBrush x:Key="PfBadgeHdrBorder" Color="#3EFFFFFF"/>
-        <SolidColorBrush x:Key="PfScrollThumb" Color="#2CFFFFFF"/>
-        <SolidColorBrush x:Key="PfScrollThumbHover" Color="#4EFFFFFF"/>
+        <SolidColorBrush x:Key="PfKeycapBg" Color="#18FFFFFF"/>
+        <SolidColorBrush x:Key="PfKeycapBorder" Color="#2CFFFFFF"/>
+        <SolidColorBrush x:Key="PfKeycapRecordingBg" Color="#30FFFFFF"/>
         <RadialGradientBrush x:Key="PfHeroGlow" Center="0.5,0.5" GradientOrigin="0.5,0.5" RadiusX="0.5" RadiusY="0.5">
-            <GradientStop Color="#20FFFFFF" Offset="0"/>
-            <GradientStop Color="#06FFFFFF" Offset="0.55"/>
+            <GradientStop Color="#24FFFFFF" Offset="0"/>
+            <GradientStop Color="#08FFFFFF" Offset="0.55"/>
             <GradientStop Color="#00FFFFFF" Offset="1"/>
         </RadialGradientBrush>
 
-        <!-- Whisper-quiet section heading directly on open glass -->
+        <!-- Section Heading -->
         <Style x:Key="PfSectionHeaderStyle" TargetType="TextBlock">
             <Setter Property="FontSize" Value="11.5"/>
-            <Setter Property="FontWeight" Value="Normal"/>
+            <Setter Property="FontWeight" Value="Medium"/>
             <Setter Property="Foreground" Value="{StaticResource PfTextMuted}"/>
-            <Setter Property="Margin" Value="0,20,0,8"/>
+            <Setter Property="Margin" Value="0,14,0,6"/>
         </Style>
 
         <!-- Row Primary Label -->
@@ -78,23 +74,40 @@
 
         <!-- Row Secondary Sub-caption -->
         <Style x:Key="PfRowCaptionStyle" TargetType="TextBlock">
-            <Setter Property="FontSize" Value="11.2"/>
+            <Setter Property="FontSize" Value="11.5"/>
             <Setter Property="Foreground" Value="{StaticResource PfTextMuted}"/>
             <Setter Property="Margin" Value="0,2,0,0"/>
         </Style>
 
-        <!-- Hairline Divider directly on continuous glass -->
+        <!-- Hairline Divider -->
         <Style x:Key="PfHairlineStyle" TargetType="Border">
             <Setter Property="Height" Value="1"/>
             <Setter Property="Background" Value="{StaticResource PfDivider}"/>
-            <Setter Property="Margin" Value="0,12"/>
+            <Setter Property="Margin" Value="0,9"/>
         </Style>
 
-        <!-- Compact Hairline Divider (for denser tabs) -->
+        <!-- Compact Hairline Divider -->
         <Style x:Key="PfHairlineCompactStyle" TargetType="Border">
             <Setter Property="Height" Value="1"/>
             <Setter Property="Background" Value="{StaticResource PfDivider}"/>
-            <Setter Property="Margin" Value="0,8"/>
+            <Setter Property="Margin" Value="0,7"/>
+        </Style>
+
+        <!-- Micro Keycap Badge for Shortcut Cheat-Sheet -->
+        <Style x:Key="PfMiniKeycapBorderStyle" TargetType="Border">
+            <Setter Property="Background" Value="#1AFFFFFF"/>
+            <Setter Property="BorderBrush" Value="#2AFFFFFF"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="0"/>
+            <Setter Property="Padding" Value="6,1.5"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+
+        <Style x:Key="PfMiniKeycapTextStyle" TargetType="TextBlock">
+            <Setter Property="FontFamily" Value="Cascadia Mono, Consolas, Segoe UI Variable Text"/>
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="Foreground" Value="#F0FFFFFF"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
         </Style>
 
         <!-- Header Tab Button -->
@@ -105,7 +118,7 @@
             <Setter Property="FontSize" Value="13"/>
             <Setter Property="FontWeight" Value="Normal"/>
             <Setter Property="Padding" Value="0,0,22,0"/>
-            <Setter Property="Height" Value="46"/>
+            <Setter Property="Height" Value="44"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Focusable" Value="False"/>
             <Setter Property="Template">
@@ -124,10 +137,10 @@
             </Setter>
         </Style>
 
-        <!-- Close Button (sole crimson hover accent per Plain Frame spec) -->
+        <!-- Close Button -->
         <Style x:Key="PfCloseButtonStyle" TargetType="Button">
-            <Setter Property="Width" Value="36"/>
-            <Setter Property="Height" Value="30"/>
+            <Setter Property="Width" Value="34"/>
+            <Setter Property="Height" Value="28"/>
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="Foreground" Value="{StaticResource PfTextSecondary}"/>
             <Setter Property="BorderThickness" Value="0"/>
@@ -136,7 +149,7 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="6">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="0">
                             <Path Data="M 0,0 L 9,9 M 9,0 L 0,9"
                                   Stroke="{TemplateBinding Foreground}"
                                   StrokeThickness="1.25"
@@ -160,7 +173,7 @@
             </Setter>
         </Style>
 
-        <!-- Monochrome Pill ToggleSwitch (matches Plain Frame settings & installer) -->
+        <!-- Industrial Sharp Monochrome ToggleSwitch (0px Swiss geometry) -->
         <Style x:Key="PfToggleSwitchStyle" TargetType="CheckBox">
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="VerticalAlignment" Value="Center"/>
@@ -170,22 +183,22 @@
                     <ControlTemplate TargetType="CheckBox">
                         <Border x:Name="Track"
                                 Width="36"
-                                Height="19"
-                                CornerRadius="9.5"
+                                Height="18"
+                                CornerRadius="0"
                                 Background="{StaticResource PfSwitchTrackOff}"
                                 BorderBrush="{StaticResource PfSwitchBorderOff}"
                                 BorderThickness="1">
-                            <Ellipse x:Name="Thumb"
-                                     Width="13"
-                                     Height="13"
-                                     HorizontalAlignment="Left"
-                                     VerticalAlignment="Center"
-                                     Margin="2,0,0,0"
-                                     Fill="{StaticResource PfSwitchThumbOff}">
-                                <Ellipse.RenderTransform>
+                            <Rectangle x:Name="Thumb"
+                                       Width="12"
+                                       Height="12"
+                                       HorizontalAlignment="Left"
+                                       VerticalAlignment="Center"
+                                       Margin="2,0,0,0"
+                                       Fill="{StaticResource PfSwitchThumbOff}">
+                                <Rectangle.RenderTransform>
                                     <TranslateTransform x:Name="ThumbOffset" X="0"/>
-                                </Ellipse.RenderTransform>
-                            </Ellipse>
+                                </Rectangle.RenderTransform>
+                            </Rectangle>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsChecked" Value="True">
@@ -197,7 +210,7 @@
                                         <Storyboard>
                                             <DoubleAnimation Storyboard.TargetName="ThumbOffset"
                                                              Storyboard.TargetProperty="X"
-                                                             To="17"
+                                                             To="18"
                                                              Duration="0:0:0.15">
                                                 <DoubleAnimation.EasingFunction>
                                                     <CubicEase EasingMode="EaseOut"/>
@@ -230,12 +243,12 @@
             </Setter>
         </Style>
 
-        <!-- Plain Frame Open-Glass Segmented Choice -->
+        <!-- Segmented Choice -->
         <Style x:Key="PfSegmentStyle" TargetType="RadioButton">
             <Setter Property="Foreground" Value="{StaticResource PfTextMuted}"/>
             <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="FontSize" Value="12.5"/>
-            <Setter Property="Padding" Value="11,4.5"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Padding" Value="11,4"/>
             <Setter Property="Margin" Value="2,0"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Focusable" Value="False"/>
@@ -244,7 +257,7 @@
                     <ControlTemplate TargetType="RadioButton">
                         <Border x:Name="Bd"
                                 Background="{TemplateBinding Background}"
-                                CornerRadius="6"
+                                CornerRadius="0"
                                 Padding="{TemplateBinding Padding}">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
@@ -264,12 +277,12 @@
             </Setter>
         </Style>
 
-        <!-- Plain Frame Frameless Inline Path / Text Action Button -->
+        <!-- Inline Action Button -->
         <Style x:Key="PfInlineActionStyle" TargetType="Button">
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="BorderThickness" Value="0"/>
             <Setter Property="Foreground" Value="{StaticResource PfTextSecondary}"/>
-            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="FontSize" Value="12"/>
             <Setter Property="Padding" Value="8,4"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Focusable" Value="False"/>
@@ -278,7 +291,7 @@
                     <ControlTemplate TargetType="Button">
                         <Border x:Name="Bd"
                                 Background="{TemplateBinding Background}"
-                                CornerRadius="6"
+                                CornerRadius="0"
                                 Padding="{TemplateBinding Padding}">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
@@ -296,7 +309,7 @@
             </Setter>
         </Style>
 
-        <!-- Minimal Icon Button (Folder Open) -->
+        <!-- Minimal Icon Button -->
         <Style x:Key="PfIconButtonStyle" TargetType="Button">
             <Setter Property="Width" Value="28"/>
             <Setter Property="Height" Value="28"/>
@@ -308,7 +321,7 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="6">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="0">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
                         <ControlTemplate.Triggers>
@@ -332,7 +345,7 @@
             <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="Foreground" Value="{StaticResource PfTextPrimary}"/>
             <Setter Property="FontSize" Value="12"/>
-            <Setter Property="Padding" Value="11,4.5"/>
+            <Setter Property="Padding" Value="12,4.5"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Focusable" Value="False"/>
             <Setter Property="Template">
@@ -342,7 +355,7 @@
                                 Background="{TemplateBinding Background}"
                                 BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="{TemplateBinding BorderThickness}"
-                                CornerRadius="6"
+                                CornerRadius="0"
                                 Padding="{TemplateBinding Padding}">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
@@ -361,7 +374,7 @@
 
         <!-- Keycap Hotkey Recorder Button -->
         <Style x:Key="PfKeycapButtonStyle" TargetType="Button">
-            <Setter Property="MinWidth" Value="104"/>
+            <Setter Property="MinWidth" Value="96"/>
             <Setter Property="Height" Value="27"/>
             <Setter Property="Padding" Value="12,0"/>
             <Setter Property="Background" Value="{StaticResource PfKeycapBg}"/>
@@ -380,7 +393,7 @@
                                 Background="{TemplateBinding Background}"
                                 BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="{TemplateBinding BorderThickness}"
-                                CornerRadius="6"
+                                CornerRadius="0"
                                 Padding="{TemplateBinding Padding}">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
@@ -394,15 +407,15 @@
             </Setter>
         </Style>
 
-        <!-- 2.5px Plain Frame Monochrome Slider -->
+        <!-- 2px Sharp Industrial Linear Fader -->
         <Style x:Key="PfSliderThumbStyle" TargetType="Thumb">
-            <Setter Property="Width" Value="11"/>
-            <Setter Property="Height" Value="11"/>
+            <Setter Property="Width" Value="8"/>
+            <Setter Property="Height" Value="12"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Thumb">
-                        <Ellipse Fill="{StaticResource PfSliderThumb}"/>
+                        <Rectangle Fill="{StaticResource PfSliderThumb}"/>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
@@ -417,13 +430,13 @@
                 <Setter.Value>
                     <ControlTemplate TargetType="Slider">
                         <Grid VerticalAlignment="Center">
-                            <Border Height="2.5" CornerRadius="1.25" Background="{StaticResource PfSliderTrack}"/>
+                            <Border Height="2" CornerRadius="0" Background="{StaticResource PfSliderTrack}"/>
                             <Track x:Name="PART_Track">
                                 <Track.DecreaseRepeatButton>
                                     <RepeatButton Command="Slider.DecreaseLarge" Focusable="False">
                                         <RepeatButton.Template>
                                             <ControlTemplate TargetType="RepeatButton">
-                                                <Border Height="2.5" CornerRadius="1.25" Background="{StaticResource PfSliderFill}"/>
+                                                <Border Height="2" CornerRadius="0" Background="{StaticResource PfSliderFill}"/>
                                             </ControlTemplate>
                                         </RepeatButton.Template>
                                     </RepeatButton>
@@ -446,40 +459,11 @@
                 </Setter.Value>
             </Setter>
         </Style>
-
-        <!-- Minimal Floating ScrollBar -->
-        <Style TargetType="ScrollBar">
-            <Setter Property="Width" Value="6"/>
-            <Setter Property="MinWidth" Value="6"/>
-            <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="ScrollBar">
-                        <Track x:Name="PART_Track" IsDirectionReversed="True" Margin="0,6,2,6">
-                            <Track.Thumb>
-                                <Thumb>
-                                    <Thumb.Template>
-                                        <ControlTemplate TargetType="Thumb">
-                                            <Border x:Name="ThumbBd" CornerRadius="2.5" Background="{StaticResource PfScrollThumb}"/>
-                                            <ControlTemplate.Triggers>
-                                                <Trigger Property="IsMouseOver" Value="True">
-                                                    <Setter TargetName="ThumbBd" Property="Background" Value="{StaticResource PfScrollThumbHover}"/>
-                                                </Trigger>
-                                            </ControlTemplate.Triggers>
-                                        </ControlTemplate>
-                                    </Thumb.Template>
-                                </Thumb>
-                            </Track.Thumb>
-                        </Track>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
     </Window.Resources>
 
-    <!-- Single continuous obsidian frosted-glass surface with top-lit 1px specular border -->
+    <!-- Single continuous smoked-obsidian frosted-glass slab with top-lit 1px specular border (Win11 DoNotRound 0px) -->
     <Border x:Name="OuterFrame"
-            CornerRadius="8"
+            CornerRadius="0"
             BorderThickness="1"
             Background="{DynamicResource PfWindowBg}"
             BorderBrush="{StaticResource PfSpecularBorder}">
@@ -488,27 +472,26 @@
                 <ScaleTransform x:Name="WindowScale" ScaleX="0.98" ScaleY="0.98"/>
             </Grid.RenderTransform>
             <Grid.RowDefinitions>
-                <RowDefinition Height="46"/>
+                <RowDefinition Height="44"/>
                 <RowDefinition Height="1"/>
                 <RowDefinition Height="*"/>
             </Grid.RowDefinitions>
 
-            <!-- Draggable Minimalist 46px Header Bar (matches Plain Frame settings.jpg) -->
+            <!-- Draggable Minimalist 44px Header Bar (3 Tabs: 常规 · 快捷键 · 关于) -->
             <Grid Grid.Row="0" Background="Transparent" MouseLeftButtonDown="Header_MouseLeftButtonDown">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
 
-                <Grid Grid.Column="0" Margin="28,0,0,0">
+                <Grid Grid.Column="0" Margin="26,0,0,0">
                     <StackPanel x:Name="TabHeaderPanel" Orientation="Horizontal" VerticalAlignment="Stretch">
                         <Button x:Name="TabBtnGeneral" Content="常规" Tag="0" Style="{StaticResource PfTabButtonStyle}" Click="TabButton_Click"/>
-                        <Button x:Name="TabBtnCapture" Content="截屏" Tag="1" Style="{StaticResource PfTabButtonStyle}" Click="TabButton_Click"/>
-                        <Button x:Name="TabBtnHotkeys" Content="快捷键" Tag="2" Style="{StaticResource PfTabButtonStyle}" Click="TabButton_Click"/>
-                        <Button x:Name="TabBtnAbout" Content="关于" Tag="3" Style="{StaticResource PfTabButtonStyle}" Click="TabButton_Click"/>
+                        <Button x:Name="TabBtnHotkeys" Content="快捷键" Tag="1" Style="{StaticResource PfTabButtonStyle}" Click="TabButton_Click"/>
+                        <Button x:Name="TabBtnAbout" Content="关于" Tag="2" Style="{StaticResource PfTabButtonStyle}" Click="TabButton_Click"/>
                     </StackPanel>
                     <Canvas Height="2" VerticalAlignment="Bottom" IsHitTestVisible="False">
-                        <Border x:Name="TabIndicator" Height="2" Width="26" CornerRadius="1" Background="{StaticResource PfAccentBar}">
+                        <Border x:Name="TabIndicator" Height="2" Width="26" CornerRadius="0" Background="{StaticResource PfAccentBar}">
                             <Border.RenderTransform>
                                 <TranslateTransform x:Name="TabIndicatorTransform" X="0"/>
                             </Border.RenderTransform>
@@ -524,44 +507,28 @@
 
             <!-- Tab Content Area -->
             <Grid Grid.Row="2" x:Name="ContentHost">
-                <!-- ==================== TAB 0: 常规 (Zero scroll, Pure Plain Frame Rhythm) ==================== -->
-                <ScrollViewer x:Name="PageGeneral" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="28,8,28,24">
+                <!-- ==================== TAB 0: 常规 (Merged Capture + General, Zero Scroll) ==================== -->
+                <Grid x:Name="PageGeneral" Margin="26,14,26,18">
                     <StackPanel>
-                        <TextBlock Text="通用" Style="{StaticResource PfSectionHeaderStyle}" Margin="0,12,0,10"/>
+                        <TextBlock Text="截屏与保存" Style="{StaticResource PfSectionHeaderStyle}" Margin="0,0,0,6"/>
 
-                        <!-- Frost Strength -->
-                        <Grid Margin="0,3">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="188"/>
-                                <ColumnDefinition Width="34"/>
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Grid.Column="0" Text="毛玻璃通透度" Style="{StaticResource PfRowLabelStyle}"/>
-                            <Slider x:Name="FrostSlider" Grid.Column="1" Minimum="0" Maximum="100" Value="50" TickFrequency="1" IsSnapToTickEnabled="True"
-                                    Style="{StaticResource PfSliderStyle}" ValueChanged="FrostSlider_ValueChanged" PreviewMouseLeftButtonUp="FrostSlider_SaveTrigger"/>
-                            <TextBlock x:Name="FrostValueText" Grid.Column="2" Text="50" HorizontalAlignment="Right" VerticalAlignment="Center"
-                                       FontSize="12.5" Typography.NumeralAlignment="Tabular" Foreground="{StaticResource PfTextSecondary}"/>
-                        </Grid>
-
-                        <Border Style="{StaticResource PfHairlineStyle}"/>
-
-                        <!-- Save Folder (Plain Frame inline path dropdown + crisp folder icon) -->
-                        <Grid Margin="0,3">
+                        <!-- Save Folder -->
+                        <Grid Margin="0,1">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto"/>
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
-                            <TextBlock Grid.Column="0" Text="截图保存位置" Style="{StaticResource PfRowLabelStyle}" Margin="0,0,16,0"/>
+                            <TextBlock Grid.Column="0" Text="保存位置" Style="{StaticResource PfRowLabelStyle}" Margin="0,0,12,0"/>
                             <Button x:Name="BrowseFolderBtn" Grid.Column="1" HorizontalAlignment="Right" Style="{StaticResource PfInlineActionStyle}"
                                     Click="BrowseSaveFolder_Click" ToolTip="点击更改保存目录">
                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                    <TextBlock x:Name="SaveFolderText" Text="图片 / lumeshot" MaxWidth="240" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                                    <TextBlock x:Name="SaveFolderText" Text="图片 / LumeShot" MaxWidth="220" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
                                     <Path Data="M 0,0 L 3.5,3.5 L 7,0" Margin="6,2,0,0" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
                                           StrokeThickness="1.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" VerticalAlignment="Center"/>
                                 </StackPanel>
                             </Button>
-                            <Button Grid.Column="2" Style="{StaticResource PfIconButtonStyle}" Margin="4,0,0,0" Click="OpenSaveFolder_Click" ToolTip="在资源管理器中打开">
+                            <Button Grid.Column="2" Style="{StaticResource PfIconButtonStyle}" Margin="2,0,0,0" Click="OpenSaveFolder_Click" ToolTip="在资源管理器中打开">
                                 <Path Data="M 2,4.5 C 2,3.7 2.7,3 3.5,3 H 6.5 L 8,4.5 H 12.5 C 13.3,4.5 14,5.2 14,6 V 11.5 C 14,12.3 13.3,13 12.5,13 H 3.5 C 2.7,13 2,12.3 2,11.5 Z"
                                       Width="16" Height="16" Stretch="None"
                                       Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
@@ -569,92 +536,11 @@
                             </Button>
                         </Grid>
 
-                        <TextBlock Text="启动与托盘" Style="{StaticResource PfSectionHeaderStyle}" Margin="0,24,0,10"/>
-
-                        <!-- Autostart -->
-                        <Grid Margin="0,3">
-                            <StackPanel VerticalAlignment="Center">
-                                <TextBlock Text="开机静默自启动" Style="{StaticResource PfRowLabelStyle}"/>
-                                <TextBlock Text="登录系统后驻留托盘，不主动弹出界面" Style="{StaticResource PfRowCaptionStyle}"/>
-                            </StackPanel>
-                            <CheckBox x:Name="AutostartSwitch" HorizontalAlignment="Right" Style="{StaticResource PfToggleSwitchStyle}" Click="AutostartSwitch_Click"/>
-                        </Grid>
-
-                        <Border Style="{StaticResource PfHairlineStyle}"/>
-
-                        <!-- Tray Left Click -->
-                        <Grid Margin="0,3">
-                            <TextBlock Text="托盘左键单击" Style="{StaticResource PfRowLabelStyle}"/>
-                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                                <RadioButton x:Name="TrayClickSettingsRadio" Content="打开设置" GroupName="TrayClickGroup" Style="{StaticResource PfSegmentStyle}" Checked="TrayClickRadio_Checked"/>
-                                <RadioButton x:Name="TrayClickCaptureRadio" Content="区域截图" GroupName="TrayClickGroup" Style="{StaticResource PfSegmentStyle}" Checked="TrayClickRadio_Checked"/>
-                                <RadioButton x:Name="TrayClickMenuRadio" Content="托盘菜单" GroupName="TrayClickGroup" Style="{StaticResource PfSegmentStyle}" Checked="TrayClickRadio_Checked"/>
-                            </StackPanel>
-                        </Grid>
-                    </StackPanel>
-                </ScrollViewer>
-
-                <!-- ==================== TAB 1: 截屏 ==================== -->
-                <ScrollViewer x:Name="PageCapture" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="28,6,28,20">
-                    <StackPanel>
-                        <TextBlock Text="捕获引擎" Style="{StaticResource PfSectionHeaderStyle}" Margin="0,10,0,8"/>
-
-                        <Grid Margin="0,1">
-                            <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
-                                <TextBlock Text="现代硬件捕获 (WGC)" Style="{StaticResource PfRowLabelStyle}"/>
-                                <TextBlock Text="支持 Win11 HDR 显示器与高刷硬件窗口" Style="{StaticResource PfRowCaptionStyle}"/>
-                            </StackPanel>
-                            <CheckBox x:Name="WgcSwitch" HorizontalAlignment="Right" Style="{StaticResource PfToggleSwitchStyle}" Click="CaptureSettingSwitch_Click"/>
-                        </Grid>
-
                         <Border Style="{StaticResource PfHairlineCompactStyle}"/>
 
+                        <!-- Save Format -->
                         <Grid Margin="0,1">
-                            <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
-                                <TextBlock Text="HDR 自动色调映射" Style="{StaticResource PfRowLabelStyle}"/>
-                                <TextBlock Text="自动匹配显示器白点亮度，防止截图过曝" Style="{StaticResource PfRowCaptionStyle}"/>
-                            </StackPanel>
-                            <CheckBox x:Name="HdrSwitch" HorizontalAlignment="Right" Style="{StaticResource PfToggleSwitchStyle}" Click="CaptureSettingSwitch_Click"/>
-                        </Grid>
-
-                        <Border Style="{StaticResource PfHairlineCompactStyle}"/>
-
-                        <Grid Margin="0,1">
-                            <TextBlock Text="框选画面模式" Style="{StaticResource PfRowLabelStyle}"/>
-                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                                <RadioButton x:Name="FreezeScreenRadio" Content="冻结屏幕" GroupName="FreezeGroup" Style="{StaticResource PfSegmentStyle}" Checked="FreezeRadio_Checked"/>
-                                <RadioButton x:Name="LiveScreenRadio" Content="实时穿透" GroupName="FreezeGroup" Style="{StaticResource PfSegmentStyle}" Checked="FreezeRadio_Checked"/>
-                            </StackPanel>
-                        </Grid>
-
-                        <Border Style="{StaticResource PfHairlineCompactStyle}"/>
-
-                        <Grid Margin="0,1">
-                            <TextBlock Text="直截全屏范围 (Alt + F1)" Style="{StaticResource PfRowLabelStyle}"/>
-                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                                <RadioButton x:Name="ScopeActiveMonitorRadio" Content="当前屏" GroupName="ScopeGroup" Style="{StaticResource PfSegmentStyle}" Checked="ScopeRadio_Checked"/>
-                                <RadioButton x:Name="ScopeAllMonitorsRadio" Content="全部屏幕" GroupName="ScopeGroup" Style="{StaticResource PfSegmentStyle}" Checked="ScopeRadio_Checked"/>
-                            </StackPanel>
-                        </Grid>
-
-                        <TextBlock Text="辅助与输出" Style="{StaticResource PfSectionHeaderStyle}" Margin="0,16,0,8"/>
-
-                        <Grid Margin="0,1">
-                            <TextBlock Text="像素放大镜与尺寸坐标尺" Style="{StaticResource PfRowLabelStyle}"/>
-                            <CheckBox x:Name="ZoomerSwitch" HorizontalAlignment="Right" Style="{StaticResource PfToggleSwitchStyle}" Click="CaptureSettingSwitch_Click"/>
-                        </Grid>
-
-                        <Border Style="{StaticResource PfHairlineCompactStyle}"/>
-
-                        <Grid Margin="0,1">
-                            <TextBlock Text="包含鼠标指针" Style="{StaticResource PfRowLabelStyle}"/>
-                            <CheckBox x:Name="MousePointerSwitch" HorizontalAlignment="Right" Style="{StaticResource PfToggleSwitchStyle}" Click="CaptureSettingSwitch_Click"/>
-                        </Grid>
-
-                        <Border Style="{StaticResource PfHairlineCompactStyle}"/>
-
-                        <Grid Margin="0,1">
-                            <TextBlock Text="默认保存格式" Style="{StaticResource PfRowLabelStyle}"/>
+                            <TextBlock Text="默认格式" Style="{StaticResource PfRowLabelStyle}"/>
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
                                 <RadioButton x:Name="FormatPngRadio" Content="PNG" GroupName="FormatGroup" Style="{StaticResource PfSegmentStyle}" Checked="FormatRadio_Checked"/>
                                 <RadioButton x:Name="FormatJpgRadio" Content="JPEG" GroupName="FormatGroup" Style="{StaticResource PfSegmentStyle}" Checked="FormatRadio_Checked"/>
@@ -663,119 +549,179 @@
 
                         <Border Style="{StaticResource PfHairlineCompactStyle}"/>
 
+                        <!-- Fullscreen Scope -->
                         <Grid Margin="0,1">
-                            <TextBlock Text="保存后复制文件路径" Style="{StaticResource PfRowLabelStyle}"/>
-                            <CheckBox x:Name="CopyPathSwitch" HorizontalAlignment="Right" Style="{StaticResource PfToggleSwitchStyle}" Click="CaptureSettingSwitch_Click"/>
+                            <TextBlock Text="全屏截图范围" Style="{StaticResource PfRowLabelStyle}"/>
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                <RadioButton x:Name="ScopeActiveMonitorRadio" Content="当前屏" GroupName="ScopeGroup" Style="{StaticResource PfSegmentStyle}" Checked="ScopeRadio_Checked"/>
+                                <RadioButton x:Name="ScopeAllMonitorsRadio" Content="全部屏幕" GroupName="ScopeGroup" Style="{StaticResource PfSegmentStyle}" Checked="ScopeRadio_Checked"/>
+                            </StackPanel>
+                        </Grid>
+
+                        <TextBlock Text="系统与外观" Style="{StaticResource PfSectionHeaderStyle}" Margin="0,20,0,6"/>
+
+                        <!-- Autostart -->
+                        <Grid Margin="0,2">
+                            <TextBlock Text="开机静默自启动" Style="{StaticResource PfRowLabelStyle}"/>
+                            <CheckBox x:Name="AutostartSwitch" HorizontalAlignment="Right" Style="{StaticResource PfToggleSwitchStyle}" Click="AutostartSwitch_Click"/>
+                        </Grid>
+
+                        <Border Style="{StaticResource PfHairlineCompactStyle}"/>
+
+                        <!-- Tray Left Click -->
+                        <Grid Margin="0,1">
+                            <TextBlock Text="托盘左键单击" Style="{StaticResource PfRowLabelStyle}"/>
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                <RadioButton x:Name="TrayClickCaptureRadio" Content="截图" GroupName="TrayClickGroup" Style="{StaticResource PfSegmentStyle}" Checked="TrayClickRadio_Checked"/>
+                                <RadioButton x:Name="TrayClickSettingsRadio" Content="设置" GroupName="TrayClickGroup" Style="{StaticResource PfSegmentStyle}" Checked="TrayClickRadio_Checked"/>
+                                <RadioButton x:Name="TrayClickMenuRadio" Content="菜单" GroupName="TrayClickGroup" Style="{StaticResource PfSegmentStyle}" Checked="TrayClickRadio_Checked"/>
+                            </StackPanel>
+                        </Grid>
+
+                        <Border Style="{StaticResource PfHairlineCompactStyle}"/>
+
+                        <!-- Frost Strength -->
+                        <Grid Margin="0,2">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="156"/>
+                                <ColumnDefinition Width="32"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0" Text="界面通透度" Style="{StaticResource PfRowLabelStyle}"/>
+                            <Slider x:Name="FrostSlider" Grid.Column="1" Minimum="0" Maximum="100" Value="35" TickFrequency="1" IsSnapToTickEnabled="True"
+                                    Style="{StaticResource PfSliderStyle}" ValueChanged="FrostSlider_ValueChanged" PreviewMouseLeftButtonUp="FrostSlider_SaveTrigger"/>
+                            <TextBlock x:Name="FrostValueText" Grid.Column="2" Text="35" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                       FontSize="12" Typography.NumeralAlignment="Tabular" Foreground="{StaticResource PfTextSecondary}"/>
                         </Grid>
                     </StackPanel>
-                </ScrollViewer>
+                </Grid>
 
-                <!-- ==================== TAB 2: 快捷键 ==================== -->
-                <ScrollViewer x:Name="PageHotkeys" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="28,8,28,20">
+                <!-- ==================== TAB 1: 快捷键 (3 Global Hotkeys + Categorized Micro-Keycap Reference) ==================== -->
+                <Grid x:Name="PageHotkeys" Visibility="Collapsed" Margin="26,14,26,18">
                     <StackPanel>
-                        <Grid Margin="0,10,0,8">
+                        <Grid Margin="0,0,0,8">
                             <TextBlock Text="全局热键" Style="{StaticResource PfSectionHeaderStyle}" Margin="0" VerticalAlignment="Center"/>
                             <Button Content="恢复默认" HorizontalAlignment="Right" Style="{StaticResource PfInlineActionStyle}" FontSize="11.5" Padding="6,2" Click="ResetHotkeys_Click"/>
                         </Grid>
 
                         <Grid Margin="0,1">
-                            <TextBlock Text="区域 / 窗口截图" Style="{StaticResource PfRowLabelStyle}"/>
+                            <TextBlock Text="截图" Style="{StaticResource PfRowLabelStyle}"/>
                             <Button x:Name="HotkeyRegionBtn" Tag="Region" HorizontalAlignment="Right" Style="{StaticResource PfKeycapButtonStyle}" Click="HotkeyButton_Click"/>
                         </Grid>
 
-                        <Border Style="{StaticResource PfHairlineCompactStyle}"/>
+                        <Border Style="{StaticResource PfHairlineStyle}"/>
 
                         <Grid Margin="0,1">
-                            <TextBlock Text="无打扰直截当前屏" Style="{StaticResource PfRowLabelStyle}"/>
+                            <TextBlock Text="全屏截图" Style="{StaticResource PfRowLabelStyle}"/>
                             <Button x:Name="HotkeyFullscreenBtn" Tag="Fullscreen" HorizontalAlignment="Right" Style="{StaticResource PfKeycapButtonStyle}" Click="HotkeyButton_Click"/>
                         </Grid>
 
-                        <Border Style="{StaticResource PfHairlineCompactStyle}"/>
+                        <Border Style="{StaticResource PfHairlineStyle}"/>
 
                         <Grid Margin="0,1">
-                            <TextBlock Text="重新截取上次区域" Style="{StaticResource PfRowLabelStyle}"/>
-                            <Button x:Name="HotkeyLastRegionBtn" Tag="LastRegion" HorizontalAlignment="Right" Style="{StaticResource PfKeycapButtonStyle}" Click="HotkeyButton_Click"/>
-                        </Grid>
-
-                        <Border Style="{StaticResource PfHairlineCompactStyle}"/>
-
-                        <Grid Margin="0,1">
-                            <TextBlock Text="贴图置顶（图片 / 文本）" Style="{StaticResource PfRowLabelStyle}"/>
+                            <TextBlock Text="贴图" Style="{StaticResource PfRowLabelStyle}"/>
                             <Button x:Name="HotkeyPinBtn" Tag="Pin" HorizontalAlignment="Right" Style="{StaticResource PfKeycapButtonStyle}" Click="HotkeyButton_Click"/>
                         </Grid>
 
                         <TextBlock x:Name="HotkeyHintText"
-                                   Text="点击按键框直接录入 · Esc 取消 · Backspace 清空"
+                                   Text="点击按键框录入 · Esc 取消 · Backspace 清空"
                                    FontSize="11.2"
                                    Foreground="{StaticResource PfTextHint}"
                                    Margin="0,10,0,0"/>
 
-                        <TextBlock Text="常用操作" Style="{StaticResource PfSectionHeaderStyle}" Margin="0,14,0,6"/>
+                        <Border Style="{StaticResource PfHairlineStyle}" Margin="0,14,0,12"/>
 
-                        <Grid Margin="0,0">
+                        <!-- Two-column categorized micro-keycap reference -->
+                        <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="14"/>
+                                <ColumnDefinition Width="20"/>
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
+
+                            <!-- Left: 截屏与取字 -->
                             <StackPanel Grid.Column="0">
-                                <DockPanel Margin="0,2.5">
-                                    <TextBlock Text="WASD / 方向键" FontSize="11.5" FontWeight="Medium" Foreground="{StaticResource PfTextPrimary}" Width="86"/>
-                                    <TextBlock Text="1px / Shift 10px 移动" FontSize="11.5" Foreground="{StaticResource PfTextMuted}"/>
+                                <TextBlock Text="截屏与取字" FontSize="11.5" FontWeight="Medium" Foreground="{StaticResource PfTextMuted}" Margin="0,0,0,8"/>
+
+                                <DockPanel Margin="0,3.5">
+                                    <Border Style="{StaticResource PfMiniKeycapBorderStyle}" DockPanel.Dock="Left">
+                                        <TextBlock Text="T" Style="{StaticResource PfMiniKeycapTextStyle}"/>
+                                    </Border>
+                                    <TextBlock Text="交互式取字 (OCR)" FontSize="11.8" Foreground="{StaticResource PfTextSecondary}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
                                 </DockPanel>
-                                <DockPanel Margin="0,2.5">
-                                    <TextBlock Text="R / K" FontSize="11.5" FontWeight="Medium" Foreground="{StaticResource PfTextPrimary}" Width="86"/>
-                                    <TextBlock Text="历史选区 / 按键提示" FontSize="11.5" Foreground="{StaticResource PfTextMuted}"/>
+
+                                <DockPanel Margin="0,3.5">
+                                    <Border Style="{StaticResource PfMiniKeycapBorderStyle}" DockPanel.Dock="Left">
+                                        <TextBlock Text="R" Style="{StaticResource PfMiniKeycapTextStyle}"/>
+                                    </Border>
+                                    <TextBlock Text="恢复历史选区" FontSize="11.8" Foreground="{StaticResource PfTextSecondary}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
                                 </DockPanel>
-                                <DockPanel Margin="0,2.5">
-                                    <TextBlock Text="C / Shift" FontSize="11.5" FontWeight="Medium" Foreground="{StaticResource PfTextPrimary}" Width="86" Typography.NumeralAlignment="Tabular"/>
-                                    <TextBlock Text="复制色值 / 切换格式" FontSize="11.5" Foreground="{StaticResource PfTextMuted}"/>
+
+                                <DockPanel Margin="0,3.5">
+                                    <Border Style="{StaticResource PfMiniKeycapBorderStyle}" DockPanel.Dock="Left">
+                                        <TextBlock Text="C / Shift" Style="{StaticResource PfMiniKeycapTextStyle}"/>
+                                    </Border>
+                                    <TextBlock Text="取色 / 切换格式" FontSize="11.8" Foreground="{StaticResource PfTextSecondary}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
                                 </DockPanel>
-                                <DockPanel Margin="0,2.5">
-                                    <TextBlock Text="双击 / Enter" FontSize="11.5" FontWeight="Medium" Foreground="{StaticResource PfTextPrimary}" Width="86"/>
-                                    <TextBlock Text="确认复制并退出" FontSize="11.5" Foreground="{StaticResource PfTextMuted}"/>
-                                </DockPanel>
-                                <DockPanel Margin="0,2.5">
-                                    <TextBlock Text="右键 / Esc" FontSize="11.5" FontWeight="Medium" Foreground="{StaticResource PfTextPrimary}" Width="86"/>
-                                    <TextBlock Text="逐步撤回或退出" FontSize="11.5" Foreground="{StaticResource PfTextMuted}"/>
+
+                                <DockPanel Margin="0,3.5">
+                                    <Border Style="{StaticResource PfMiniKeycapBorderStyle}" DockPanel.Dock="Left">
+                                        <TextBlock Text="K" Style="{StaticResource PfMiniKeycapTextStyle}"/>
+                                    </Border>
+                                    <TextBlock Text="截屏内全部按键" FontSize="11.8" Foreground="{StaticResource PfTextSecondary}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
                                 </DockPanel>
                             </StackPanel>
+
+                            <!-- Right: 贴图操作 -->
                             <StackPanel Grid.Column="2">
-                                <DockPanel Margin="0,2.5">
-                                    <TextBlock Text="滚轮 / Space" FontSize="11.5" FontWeight="Medium" Foreground="{StaticResource PfTextPrimary}" Width="84"/>
-                                    <TextBlock Text="贴图缩放 / 二次标注" FontSize="11.5" Foreground="{StaticResource PfTextMuted}"/>
+                                <TextBlock Text="贴图操作" FontSize="11.5" FontWeight="Medium" Foreground="{StaticResource PfTextMuted}" Margin="0,0,0,8"/>
+
+                                <DockPanel Margin="0,3.5">
+                                    <Border Style="{StaticResource PfMiniKeycapBorderStyle}" DockPanel.Dock="Left">
+                                        <TextBlock Text="Space / T" Style="{StaticResource PfMiniKeycapTextStyle}"/>
+                                    </Border>
+                                    <TextBlock Text="标注 / 贴图取字" FontSize="11.8" Foreground="{StaticResource PfTextSecondary}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
                                 </DockPanel>
-                                <DockPanel Margin="0,2.5">
-                                    <TextBlock Text="Shift + F3" FontSize="11.5" FontWeight="Medium" Foreground="{StaticResource PfTextPrimary}" Width="84"/>
-                                    <TextBlock Text="隐藏 / 显示全部贴图" FontSize="11.5" Foreground="{StaticResource PfTextMuted}"/>
+
+                                <DockPanel Margin="0,3.5">
+                                    <Border Style="{StaticResource PfMiniKeycapBorderStyle}" DockPanel.Dock="Left">
+                                        <TextBlock Text="Shift+F3" Style="{StaticResource PfMiniKeycapTextStyle}"/>
+                                    </Border>
+                                    <TextBlock Text="隐藏 / 显示贴图" FontSize="11.8" Foreground="{StaticResource PfTextSecondary}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
                                 </DockPanel>
-                                <DockPanel Margin="0,2.5">
-                                    <TextBlock Text="Ctrl+Shift+F3" FontSize="11.5" FontWeight="Medium" Foreground="{StaticResource PfTextPrimary}" Width="84"/>
-                                    <TextBlock Text="还原最近关闭贴图" FontSize="11.5" Foreground="{StaticResource PfTextMuted}"/>
+
+                                <DockPanel Margin="0,3.5">
+                                    <Border Style="{StaticResource PfMiniKeycapBorderStyle}" DockPanel.Dock="Left">
+                                        <TextBlock Text="Alt+F3" Style="{StaticResource PfMiniKeycapTextStyle}"/>
+                                    </Border>
+                                    <TextBlock Text="切换鼠标穿透" FontSize="11.8" Foreground="{StaticResource PfTextSecondary}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
                                 </DockPanel>
-                                <DockPanel Margin="0,2.5">
-                                    <TextBlock Text="Alt + F3" FontSize="11.5" FontWeight="Medium" Foreground="{StaticResource PfTextPrimary}" Width="84"/>
-                                    <TextBlock Text="贴图穿透（有贴图生效）" FontSize="11.5" Foreground="{StaticResource PfTextMuted}"/>
-                                </DockPanel>
-                                <DockPanel Margin="0,2.5">
-                                    <TextBlock Text="T / L" FontSize="11.5" FontWeight="Medium" Foreground="{StaticResource PfTextPrimary}" Width="84"/>
-                                    <TextBlock Text="文字识别 OCR / 冻结切换" FontSize="11.5" Foreground="{StaticResource PfTextMuted}"/>
+
+                                <DockPanel Margin="0,3.5">
+                                    <Border Style="{StaticResource PfMiniKeycapBorderStyle}" DockPanel.Dock="Left">
+                                        <TextBlock Text="Ctrl+Shift+F3" Style="{StaticResource PfMiniKeycapTextStyle}"/>
+                                    </Border>
+                                    <TextBlock Text="还原关闭贴图" FontSize="11.8" Foreground="{StaticResource PfTextSecondary}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
                                 </DockPanel>
                             </StackPanel>
                         </Grid>
                     </StackPanel>
-                </ScrollViewer>
+                </Grid>
 
-                <!-- ==================== TAB 3: 关于 (Minimal Centered Plain Frame Style) ==================== -->
-                <ScrollViewer x:Name="PageAbout" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="28,16,28,20">
-                    <StackPanel>
+                <!-- ==================== TAB 2: 关于 (Minimal Hero + 2 Rows + Subtle Footer) ==================== -->
+                <Grid x:Name="PageAbout" Visibility="Collapsed" Margin="26,18,26,18">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+
+                    <StackPanel Grid.Row="0">
                         <!-- Centered Brand Hero -->
-                        <StackPanel HorizontalAlignment="Center" Margin="0,10,0,22">
-                            <Grid Width="64" Height="64" HorizontalAlignment="Center">
-                                <Ellipse Width="64" Height="64" Fill="{StaticResource PfHeroGlow}"/>
-                                <Viewbox Width="44" Height="44" HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <StackPanel HorizontalAlignment="Center" Margin="0,2,0,16">
+                            <Grid Width="62" Height="62" HorizontalAlignment="Center">
+                                <Ellipse Width="62" Height="62" Fill="{StaticResource PfHeroGlow}"/>
+                                <Viewbox Width="42" Height="42" HorizontalAlignment="Center" VerticalAlignment="Center">
                                     <Canvas Width="128" Height="128">
-                                        <!-- 03 交叉裁切角 (Interlocking Crop) -->
                                         <Path Data="M 94,114 C 94,117 92,118 89,118 H 81 C 78,118 76,116 76,113 V 52 H 15 C 12,52 10,50 10,47 V 39 C 10,36 12,34 15,34 H 86 C 91,34 94,37 94,42 Z">
                                             <Path.Fill>
                                                 <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
@@ -799,12 +745,12 @@
                             <TextBlock Text="L U M E S H O T"
                                        HorizontalAlignment="Center"
                                        FontFamily="Segoe UI Variable Display, Segoe UI"
-                                       FontSize="16"
+                                       FontSize="15.5"
                                        FontWeight="Light"
                                        Foreground="{StaticResource PfTextPrimary}"
                                        Margin="0,8,0,0"/>
                             <TextBlock x:Name="VersionSubtitleText"
-                                       Text="v1.0.0 · Windows 11 轻量截屏与贴图"
+                                       Text="v1.2.1 · Windows 11 轻量截屏与贴图"
                                        HorizontalAlignment="Center"
                                        FontSize="12"
                                        Foreground="{StaticResource PfTextMuted}"
@@ -816,7 +762,7 @@
                         <!-- Row 1: On-Demand Update Check -->
                         <Grid Margin="0,2">
                             <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
-                                <TextBlock Text="版本更新" Style="{StaticResource PfRowLabelStyle}"/>
+                                <TextBlock Text="检查更新" Style="{StaticResource PfRowLabelStyle}"/>
                                 <TextBlock x:Name="UpdateStatusText" Text="手动检查 GitHub 最新发行版" Style="{StaticResource PfRowCaptionStyle}"/>
                             </StackPanel>
                             <Button x:Name="CheckUpdateBtn"
@@ -829,33 +775,35 @@
 
                         <Border Style="{StaticResource PfHairlineStyle}" Margin="0,14"/>
 
-                        <!-- Row 2: Compact Portable Data & Logs -->
+                        <!-- Row 2: Data & Logs (2 crisp buttons) -->
                         <Grid Margin="0,2">
-                            <TextBlock Text="配置与日志" Style="{StaticResource PfRowLabelStyle}"/>
+                            <TextBlock Text="数据与诊断" Style="{StaticResource PfRowLabelStyle}"/>
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                                <Button x:Name="OpenConfigFolderBtn" Content="配置目录" Style="{StaticResource PfGhostButtonStyle}" Margin="0,0,8,0" Click="OpenConfigFolder_Click"/>
-                                <Button Content="配置文件" Style="{StaticResource PfGhostButtonStyle}" Margin="0,0,8,0" Click="OpenIniFile_Click"/>
+                                <Button x:Name="OpenConfigFolderBtn" Content="数据目录" Style="{StaticResource PfGhostButtonStyle}" Margin="0,0,8,0" Click="OpenConfigFolder_Click"/>
                                 <Button Content="运行日志" Style="{StaticResource PfGhostButtonStyle}" Click="OpenLogFolder_Click"/>
                             </StackPanel>
                         </Grid>
+                    </StackPanel>
 
-                        <Border Style="{StaticResource PfHairlineStyle}" Margin="0,14"/>
-
-                        <!-- Row 3: Open Source License & GitHub Repo -->
-                        <Grid Margin="0,2">
-                            <StackPanel VerticalAlignment="Center">
-                                <TextBlock Text="开源项目" Style="{StaticResource PfRowLabelStyle}"/>
-                                <TextBlock Text="基于 Greenshot 1.4 Light (GPL-3.0) 构建" Style="{StaticResource PfRowCaptionStyle}"/>
-                            </StackPanel>
+                    <!-- Subtle Footer -->
+                    <StackPanel Grid.Row="1">
+                        <Border Style="{StaticResource PfHairlineStyle}" Margin="0,0,0,10"/>
+                        <Grid>
+                            <TextBlock Text="基于 Greenshot 1.4 Light (GPL-3.0)"
+                                       FontSize="11.5"
+                                       Foreground="{StaticResource PfTextHint}"
+                                       VerticalAlignment="Center"/>
                             <Button Content="GitHub ↗"
                                     HorizontalAlignment="Right"
                                     VerticalAlignment="Center"
                                     Style="{StaticResource PfInlineActionStyle}"
+                                    FontSize="11.5"
+                                    Padding="6,2"
                                     Click="OpenGitHub_Click"
                                     ToolTip="https://github.com/kamacheng/lumeshot"/>
                         </Grid>
                     </StackPanel>
-                </ScrollViewer>
+                </Grid>
             </Grid>
         </Grid>
     </Border>

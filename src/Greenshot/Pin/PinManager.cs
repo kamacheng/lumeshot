@@ -8,6 +8,7 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Media.Imaging;
+using Dapplo.Windows.Clipboard;
 using Dapplo.Windows.Common.Structs;
 using Greenshot.Annotation;
 using Greenshot.Base.Core;
@@ -237,34 +238,49 @@ namespace Greenshot.Pin
         }
 
         /// <summary>
-        /// Smart F3 clipboard pin: pins clipboard image, image file drop, or plain text (into Plain Frame frosted-glass note card).
+        /// Smart F3 clipboard pin: pins clipboard image, image file drop, or plain text (into smoked-obsidian frosted-glass note card).
+        /// Uses a single atomic native Win32 clipboard snapshot (zero WPF/OLE CLIPBRD_E_CANT_OPEN stalls).
         /// Must be called on the WPF UI thread.
         /// </summary>
         public static bool PinFromClipboard()
         {
             try
             {
-                // 1. Direct clipboard image (PNG / DIB / Bitmap)
-                using (var clipImg = TryGetClipboardBitmap())
+                var readFormats = ClipboardHelper.SelectImageReadFormats()
+                    .Concat(ClipboardHelper.TextReadFormats)
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+                var snapshot = ClipboardHelper.ReadSnapshot(readFormats);
+                if (snapshot == null)
+                {
+                    CinemaOsdWindow.ShowMessage("读取剪贴板失败，请重试", isError: true);
+                    return false;
+                }
+
+                // 1. Direct clipboard image (PNG / DIBV5 / DIB / Bitmap / virtual file / image file drop)
+                using (var clipImg = ClipboardHelper.GetFirstImage(snapshot))
                 {
                     if (clipImg != null)
                     {
                         var owned = CloneAs32BppArgb(clipImg);
                         if (owned != null)
                         {
+                            string fileHint = TryGetDroppedImageFileName(snapshot);
                             var pin = new ImagePinWindow(owned, null, NativeRect.Empty);
                             pin.Show();
-                            CinemaOsdWindow.ShowMessage($"已贴图置顶 · {owned.Width} × {owned.Height}");
+                            CinemaOsdWindow.ShowMessage(string.IsNullOrEmpty(fileHint)
+                                ? $"已贴图置顶 · {owned.Width} × {owned.Height}"
+                                : $"已贴图置顶 · {fileHint}");
                             return true;
                         }
                     }
                 }
 
-                // 2. Copied image file(s) from File Explorer
-                if (Clipboard.ContainsFileDropList())
+                // 2. Copied image file(s) from File Explorer (fallback for extensions not handled by GDI+/ImageSharp directly)
+                string dropFormat = StandardClipboardFormats.Drop.AsString();
+                if (snapshot.HasFormat(dropFormat))
                 {
-                    var files = Clipboard.GetFileDropList();
-                    foreach (string path in files)
+                    foreach (string path in snapshot.GetFileNames())
                     {
                         if (!string.IsNullOrEmpty(path) && File.Exists(path) && ImageExtensions.Contains(Path.GetExtension(path)))
                         {
@@ -280,10 +296,10 @@ namespace Greenshot.Pin
                     }
                 }
 
-                // 3. Clipboard plain text -> Plain Frame Frosted-Glass Floating Note Card
-                if (Clipboard.ContainsText())
+                // 3. Clipboard plain text -> Smoked-obsidian frosted-glass note card
+                if (ClipboardHelper.ContainsText(snapshot))
                 {
-                    string text = Clipboard.GetText();
+                    string text = ClipboardHelper.GetText(snapshot);
                     if (!string.IsNullOrWhiteSpace(text))
                     {
                         var notePin = new TextPinWindow(text);
@@ -456,49 +472,23 @@ namespace Greenshot.Pin
             return bmp;
         }
 
-        private static Bitmap TryGetClipboardBitmap()
+        private static string TryGetDroppedImageFileName(ClipboardSnapshot snapshot)
         {
-            // Prefer Greenshot's ClipboardHelper snapshot (handles PNG alpha, DIBV5, DIB, BMP cleanly!)
-            try
+            if (snapshot == null) return null;
+            string dropFormat = StandardClipboardFormats.Drop.AsString();
+            if (!snapshot.HasFormat(dropFormat)) return null;
+            // Only label by filename when the image came from a file drop (not a direct bitmap copy alongside a file)
+            if (snapshot.HasFormat("PNG") || snapshot.HasFormat(StandardClipboardFormats.DeviceIndependentBitmap.AsString()) || snapshot.HasFormat(StandardClipboardFormats.Bitmap.AsString()))
             {
-                var snapshot = ClipboardHelper.ReadSnapshot(ClipboardHelper.SelectImageReadFormats());
-                if (snapshot != null)
+                return null;
+            }
+            foreach (string path in snapshot.GetFileNames())
+            {
+                if (!string.IsNullOrEmpty(path) && ImageExtensions.Contains(Path.GetExtension(path)))
                 {
-                    var img = ClipboardHelper.GetFirstImage(snapshot);
-                    if (img != null)
-                    {
-                        return img;
-                    }
+                    return Path.GetFileName(path);
                 }
             }
-            catch (Exception ex)
-            {
-                Log.Debug("ClipboardHelper.GetFirstImage fallback triggered", ex);
-            }
-
-            // Fallback to WPF Clipboard.GetImage
-            if (Clipboard.ContainsImage())
-            {
-                var src = Clipboard.GetImage();
-                if (src != null)
-                {
-                    int w = src.PixelWidth;
-                    int h = src.PixelHeight;
-                    var converted = new FormatConvertedBitmap(src, System.Windows.Media.PixelFormats.Bgra32, null, 0);
-                    var bmp = new Bitmap(w, h, PixelFormat.Format32bppArgb);
-                    var data = bmp.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.WriteOnly, PixelFormat.Format32bppArgb);
-                    try
-                    {
-                        converted.CopyPixels(new Int32Rect(0, 0, w, h), data.Scan0, Math.Abs(data.Stride) * h, Math.Abs(data.Stride));
-                    }
-                    finally
-                    {
-                        bmp.UnlockBits(data);
-                    }
-                    return bmp;
-                }
-            }
-
             return null;
         }
 

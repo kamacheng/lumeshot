@@ -127,7 +127,7 @@ namespace Greenshot.Base.Interfaces.Capture
         /// <summary>
         /// The radius of the corners of a panel, in pixels
         /// </summary>
-        public double PanelCornerRadius => Math.Round(10 * _dpiScale);
+        public double PanelCornerRadius => 0;
 
         /// <summary>
         /// Scale a size in device independent units (as used in XAML) to pixels of the capture window
@@ -174,7 +174,7 @@ namespace Greenshot.Base.Interfaces.Capture
                 Background = PanelBackground,
                 BorderBrush = PanelBorder,
                 BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(6),
+                CornerRadius = new CornerRadius(0),
                 Padding = new Thickness(10),
                 Child = content,
                 IsHitTestVisible = false,
@@ -214,7 +214,7 @@ namespace Greenshot.Base.Interfaces.Capture
         {
             var size = MeasureKeyCap(key);
             var rect = new Rect(topLeft.X + 0.5, topLeft.Y + 0.5, size.Width - 1, size.Height - 1);
-            double radius = Scale(5);
+            double radius = 0;
             drawingContext.DrawRoundedRectangle(KeyCapBackground, _keyCapBorder, rect, radius, radius);
             var text = CreateText(key, 9, null, true);
             drawingContext.DrawText(text, new Point(topLeft.X + (size.Width - text.Width) / 2, topLeft.Y + (size.Height - text.Height) / 2));

@@ -95,7 +95,7 @@ namespace Greenshot.Base.Wpf
         /// Attaches a synchronized GPU frosted glass backdrop directly behind an <c>AllowsTransparency="True"</c> WPF window.
         /// Call from <see cref="Window.OnSourceInitialized"/>.
         /// </summary>
-        public bool Attach(Window window, bool isDark, int frostStrength = 50, bool smallCorners = false)
+        public bool Attach(Window window, bool isDark, int frostStrength = 50, bool smallCorners = false, bool squareCorners = false)
         {
             if (window == null || !window.CheckAccess())
             {
@@ -151,7 +151,7 @@ namespace Greenshot.Base.Wpf
                 _frostStrength = frostStrength;
                 _opacity = 1.0;
 
-                ConfigureGlassDwm(_glassHwnd, isDark, smallCorners);
+                ConfigureGlassDwm(_glassHwnd, isDark, smallCorners, squareCorners);
 
                 _compositor = new Compositor();
                 var desktopInterop = (ICompositorDesktopInterop)(object)_compositor;
@@ -401,17 +401,17 @@ namespace Greenshot.Base.Wpf
         private static Windows.UI.Color ComputeTintColor(bool isDark, int frostStrength)
         {
             double v = Math.Max(0, Math.Min(100, frostStrength)) / 100.0;
-            // Dark:  0 -> 88% deep obsidian, 50 -> 58% rich smoked glass, 100 -> 34% crystal dark glass (keeps white text crisp even over white Explorer!)
-            // Light: 0 -> 90% matte snow,    50 -> 64% frosted snow,      100 -> 38% crystal snow
+            // Dark:  0 -> 94% deep obsidian, 35 -> 79% rich smoked glass (crisp over pure white web pages!), 100 -> 50% crystal dark glass
+            // Light: 0 -> 90% matte snow,    50 -> 64% frosted snow,                                          100 -> 38% crystal snow
             byte alpha = isDark
-                ? (byte)Math.Round((0.88 - v * 0.54) * 255.0)
+                ? (byte)Math.Round((0.94 - v * 0.44) * 255.0)
                 : (byte)Math.Round((0.90 - v * 0.52) * 255.0);
             return isDark
-                ? Windows.UI.Color.FromArgb(alpha, 0x10, 0x10, 0x14)
+                ? Windows.UI.Color.FromArgb(alpha, 0x0E, 0x10, 0x15)
                 : Windows.UI.Color.FromArgb(alpha, 0xF6, 0xF6, 0xF9);
         }
 
-        private static void ConfigureGlassDwm(IntPtr hwnd, bool isDark, bool smallCorners)
+        private static void ConfigureGlassDwm(IntPtr hwnd, bool isDark, bool smallCorners, bool squareCorners)
         {
             uint useHostBackdrop = 1u;
             DwmSetWindowAttribute(hwnd, DwmwaUseHostBackdropBrush, ref useHostBackdrop, sizeof(uint));
@@ -421,7 +421,10 @@ namespace Greenshot.Base.Wpf
 
             if (WindowFrameTheme.HasRoundedCorners)
             {
-                DwmApi.SetWindowCornerPreference(hwnd, smallCorners ? DwmWindowCornerPreference.RoundSmall : DwmWindowCornerPreference.Round);
+                var pref = squareCorners
+                    ? DwmWindowCornerPreference.DoNotRound
+                    : (smallCorners ? DwmWindowCornerPreference.RoundSmall : DwmWindowCornerPreference.Round);
+                DwmApi.SetWindowCornerPreference(hwnd, pref);
                 uint borderNone = DwmwaColorNone;
                 DwmSetWindowAttribute(hwnd, DwmwaBorderColor, ref borderNone, sizeof(uint));
             }

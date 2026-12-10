@@ -33,8 +33,8 @@ using log4net;
 namespace Greenshot.Settings.Views
 {
     /// <summary>
-    /// Plain Frame monochrome frosted-glass 4-tab settings panel for LumeShot.
-    /// Instant-apply settings with live Win11 DWM Acrylic translucency, HDR display diagnostics, and Snipaste-style hotkey recording.
+    /// Plain Frame smoked-obsidian 3-tab settings panel for LumeShot (常规 · 快捷键 · 关于).
+    /// Instant-apply settings with live Win11 Windows.UI.Composition glass translucency and Snipaste-style hotkey recording.
     /// </summary>
     public partial class LumeShotSettingsWindow : Window
     {
@@ -48,7 +48,7 @@ namespace Greenshot.Settings.Views
         private bool _acrylicActive;
         private CompositionGlassBackdrop _compositionBackdrop;
 
-        // Active hotkey recording target ("Region", "Fullscreen", "LastRegion", "Pin") or null
+        // Active hotkey recording target ("Region", "Fullscreen", "Pin") or null
         private string _recordingSlot;
         private bool _checkingUpdate;
         private string _pendingUpdateUrl;
@@ -74,8 +74,8 @@ namespace Greenshot.Settings.Views
             InitializeComponent();
             TrySetWindowIcon();
             _conf = IniConfigRegistry.GetSection<ICoreConfiguration>();
-            _tabButtons = new[] { TabBtnGeneral, TabBtnCapture, TabBtnHotkeys, TabBtnAbout };
-            _tabPages = new FrameworkElement[] { PageGeneral, PageCapture, PageHotkeys, PageAbout };
+            _tabButtons = new[] { TabBtnGeneral, TabBtnHotkeys, TabBtnAbout };
+            _tabPages = new FrameworkElement[] { PageGeneral, PageHotkeys, PageAbout };
 
             Loaded += OnWindowLoaded;
             PreviewKeyDown += OnWindowPreviewKeyDown;
@@ -104,9 +104,8 @@ namespace Greenshot.Settings.Views
             string key = tabName.Trim().ToLowerInvariant();
             int index = key switch
             {
-                "capture" or "hdr" => 1,
-                "hotkeys" or "hotkey" or "shortcuts" => 2,
-                "about" or "info" => 3,
+                "hotkeys" or "hotkey" or "shortcuts" => 1,
+                "about" or "info" => 2,
                 _ => 0
             };
             SwitchTab(index, animate: IsLoaded);
@@ -117,10 +116,10 @@ namespace Greenshot.Settings.Views
             base.OnSourceInitialized(e);
             CenterOnActiveMonitor();
 
-            int frost = Math.Max(0, Math.Min(100, _conf?.FrostStrength ?? 50));
+            int frost = Math.Max(0, Math.Min(100, _conf?.FrostStrength ?? 35));
 
             _compositionBackdrop = new CompositionGlassBackdrop();
-            _acrylicActive = _compositionBackdrop.Attach(this, isDark: true, frost);
+            _acrylicActive = _compositionBackdrop.Attach(this, isDark: true, frost, squareCorners: true);
             if (!_acrylicActive)
             {
                 _compositionBackdrop.Dispose();
@@ -144,7 +143,7 @@ namespace Greenshot.Settings.Views
 
         private void OnWindowLoaded(object sender, RoutedEventArgs e)
         {
-            int frost = Math.Max(0, Math.Min(100, _conf?.FrostStrength ?? 50));
+            int frost = Math.Max(0, Math.Min(100, _conf?.FrostStrength ?? 35));
             if (_compositionBackdrop != null && _compositionBackdrop.IsCompositionActive)
             {
                 _compositionBackdrop.Update(isDark: true, frost);
@@ -169,7 +168,7 @@ namespace Greenshot.Settings.Views
 
             _ = Dispatcher.BeginInvoke(new Action(() =>
             {
-                int frost = Math.Max(0, Math.Min(100, _conf?.FrostStrength ?? 50));
+                int frost = Math.Max(0, Math.Min(100, _conf?.FrostStrength ?? 35));
                 if (_compositionBackdrop != null && _compositionBackdrop.IsCompositionActive)
                     _compositionBackdrop.Update(isDark: true, frost);
                 else
@@ -211,7 +210,7 @@ namespace Greenshot.Settings.Views
                 _tabPages[i].Visibility = i == index ? Visibility.Visible : Visibility.Collapsed;
             }
 
-            if (index == 3)
+            if (index == 2)
             {
                 PopulateDisplaysAndPaths();
             }
@@ -301,29 +300,19 @@ namespace Greenshot.Settings.Views
 
                 RefreshSaveFolderText();
 
-                // Tab 1: Capture & HDR
-                WgcSwitch.IsChecked = _conf.UseGraphicsCapture;
-                HdrSwitch.IsChecked = _conf.CaptureHdr;
-                FreezeScreenRadio.IsChecked = _conf.CaptureFreezeScreen;
-                LiveScreenRadio.IsChecked = !_conf.CaptureFreezeScreen;
-
                 bool isFull = _conf.ScreenCaptureMode == ScreenCaptureMode.FullScreen;
                 ScopeAllMonitorsRadio.IsChecked = isFull;
                 ScopeActiveMonitorRadio.IsChecked = !isFull;
-
-                ZoomerSwitch.IsChecked = _conf.ZoomerEnabled;
-                MousePointerSwitch.IsChecked = _conf.CaptureMousepointer;
 
                 bool isJpg = string.Equals(_conf.OutputFileFormat, WellKnownFileFormats.Jpg, StringComparison.OrdinalIgnoreCase)
                              || string.Equals(_conf.OutputFileFormat, "jpeg", StringComparison.OrdinalIgnoreCase);
                 FormatJpgRadio.IsChecked = isJpg;
                 FormatPngRadio.IsChecked = !isJpg;
-                CopyPathSwitch.IsChecked = _conf.OutputFileCopyPathToClipboard;
 
-                // Tab 2: Hotkeys
+                // Tab 1: Hotkeys
                 RefreshHotkeyButtons();
 
-                // Tab 3: About
+                // Tab 2: About
                 PopulateDisplaysAndPaths();
             }
             finally
@@ -453,26 +442,7 @@ namespace Greenshot.Settings.Views
 
         #endregion
 
-        #region Tab 1 Handlers (Capture & HDR)
-
-        private void CaptureSettingSwitch_Click(object sender, RoutedEventArgs e)
-        {
-            if (_isLoading) return;
-
-            _conf.UseGraphicsCapture = WgcSwitch.IsChecked == true;
-            _conf.CaptureHdr = HdrSwitch.IsChecked == true;
-            _conf.ZoomerEnabled = ZoomerSwitch.IsChecked == true;
-            _conf.CaptureMousepointer = MousePointerSwitch.IsChecked == true;
-            _conf.OutputFileCopyPathToClipboard = CopyPathSwitch.IsChecked == true;
-            SaveIniQuietly();
-        }
-
-        private void FreezeRadio_Checked(object sender, RoutedEventArgs e)
-        {
-            if (_isLoading) return;
-            _conf.CaptureFreezeScreen = FreezeScreenRadio.IsChecked == true;
-            SaveIniQuietly();
-        }
+        #region Capture Output Handlers (Merged into Tab 0)
 
         private void ScopeRadio_Checked(object sender, RoutedEventArgs e)
         {
@@ -494,21 +464,20 @@ namespace Greenshot.Settings.Views
 
         #endregion
 
-        #region Tab 2 Handlers (Hotkeys)
+        #region Tab 1 Handlers (Hotkeys)
 
         private void RefreshHotkeyButtons()
         {
             bool anyConflict = false;
             anyConflict |= SetKeycapText(HotkeyRegionBtn, _conf.RegionHotkey, "Region", RecipeManager.RecipeIdRegion);
             anyConflict |= SetKeycapText(HotkeyFullscreenBtn, _conf.FullscreenHotkey, "Fullscreen", RecipeManager.RecipeIdFullScreen);
-            anyConflict |= SetKeycapText(HotkeyLastRegionBtn, _conf.LastregionHotkey, "LastRegion", RecipeManager.RecipeIdLastRegion);
             anyConflict |= SetKeycapText(HotkeyPinBtn, _conf.ClipboardHotkey, "Pin", RecipeManager.RecipeIdClipboard);
 
             if (_recordingSlot == null)
             {
                 HotkeyHintText.Text = anyConflict
-                    ? "● 橙色按键表示已被其他程序占用，点击重新录入即可 · Esc 取消 · Backspace 清空"
-                    : "点击按键框直接录入 · Esc 取消 · Backspace 清空";
+                    ? "● 橙色按键表示已被其他程序占用，点击重新录入 · Esc 取消 · Backspace 清空"
+                    : "点击按键框录入 · Esc 取消 · Backspace 清空";
                 if (anyConflict)
                 {
                     var warnFg = new SolidColorBrush(Color.FromArgb(0xEE, 0xFF, 0xA8, 0x4C));
@@ -599,7 +568,7 @@ namespace Greenshot.Settings.Views
 
             _recordingSlot = null;
             HotkeyManager.IsPaused = false;
-            HotkeyHintText.Text = "点击右侧按键框后直接按下新组合键生效 · Esc 取消录入 · Backspace 清空";
+            HotkeyHintText.Text = "点击按键框录入 · Esc 取消 · Backspace 清空";
             RefreshHotkeyButtons();
         }
 
@@ -667,7 +636,6 @@ namespace Greenshot.Settings.Views
             {
                 case "Region": _conf.RegionHotkey = hotkeyValue; break;
                 case "Fullscreen": _conf.FullscreenHotkey = hotkeyValue; break;
-                case "LastRegion": _conf.LastregionHotkey = hotkeyValue; break;
                 case "Pin": _conf.ClipboardHotkey = hotkeyValue; break;
             }
 
@@ -683,12 +651,12 @@ namespace Greenshot.Settings.Views
             _conf.RegionHotkey = "F1";
             _conf.WindowHotkey = string.Empty;
             _conf.FullscreenHotkey = "Alt + F1";
-            _conf.LastregionHotkey = "Shift + F1";
+            _conf.LastregionHotkey = string.Empty;
             _conf.ClipboardHotkey = "F3";
             SaveIniQuietly();
             SyncHotkeysLive();
             RefreshHotkeyButtons();
-            CinemaOsdWindow.ShowMessage("已恢复 Snipaste 默认快捷键");
+            CinemaOsdWindow.ShowMessage("已恢复默认快捷键");
         }
 
         private static void SyncHotkeysLive()
@@ -813,30 +781,9 @@ namespace Greenshot.Settings.Views
 
         private void OpenConfigFolder_Click(object sender, RoutedEventArgs e)
         {
-            string dir = IniConfigRegistry.Get()?.OverrideDirectory ?? AppContext.BaseDirectory;
-            OpenInExplorer(dir);
-        }
-
-        private void OpenIniFile_Click(object sender, RoutedEventArgs e)
-        {
             SaveIniQuietly();
             string dir = IniConfigRegistry.Get()?.OverrideDirectory ?? AppContext.BaseDirectory;
-            string iniPath = Path.Combine(dir, "lumeshot.ini");
-            if (File.Exists(iniPath))
-            {
-                try
-                {
-                    Process.Start(new ProcessStartInfo(iniPath) { UseShellExecute = true });
-                }
-                catch (Exception ex)
-                {
-                    Log.Warn("Couldn't open lumeshot.ini", ex);
-                }
-            }
-            else
-            {
-                OpenInExplorer(dir);
-            }
+            OpenInExplorer(dir);
         }
 
         private void OpenLogFolder_Click(object sender, RoutedEventArgs e)

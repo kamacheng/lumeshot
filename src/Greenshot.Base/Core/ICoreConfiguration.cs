@@ -59,7 +59,7 @@ namespace Greenshot.Base.Core
         string FullscreenHotkey { get; set; }
 
         [Description("Hotkey for starting the last region capture")]
-        [DefaultValue("Shift + F1")]
+        [DefaultValue("")]
         string LastregionHotkey { get; set; }
 
         [Description("Hotkey for pinning the clipboard contents to screen")]
@@ -560,7 +560,7 @@ namespace Greenshot.Base.Core
         UiTheme Theme { get; set; }
 
         [Description("Plain Frame frosted-glass translucency strength (0 = matte obsidian, 100 = airy crystal glass).")]
-        [DefaultValue(50)]
+        [DefaultValue(35)]
         [Range(0, 100, ErrorMessage = "FrostStrength must be between 0 and 100.")]
         int FrostStrength { get; set; }
 

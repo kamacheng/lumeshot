@@ -12,6 +12,7 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 using Dapplo.Windows.Common.Extensions;
 using Dapplo.Windows.Common.Structs;
 using Dapplo.Windows.Desktop;
@@ -327,32 +328,52 @@ namespace Greenshot.Capturing.Views
 
         private void CopyCurrentColorAndClose()
         {
-            if (_isEditingSelection)
+            if (_isEditingSelection || _closed || _finishing)
             {
                 return;
             }
 
             Color c = ReadCursorPixelColorFast();
             string formatted = ColorPickerFormatter.Format(c, _colorFormatMode);
+            var uiDispatcher = Dispatcher;
+
+            // Close CaptureWindow immediately on KeyDown (zero KeyUp wait, zero synchronous OLE clipboard stall, zero pre-close OSD jank)
+            FinishNow(false);
+
+            // Write CF_UNICODETEXT asynchronously on a background thread via native Win32 clipboard, then show OSD after the overlay has vanished
+            _ = CopyColorTextAsync(formatted, uiDispatcher);
+        }
+
+        private static async Task CopyColorTextAsync(string formatted, Dispatcher uiDispatcher)
+        {
             try
             {
-                Clipboard.SetDataObject(formatted, true);
+#pragma warning disable RS0030 // R10: offload native Win32 clipboard write off the UI thread so CaptureWindow exits in 0ms
+                await Task.Run(() => ClipboardHelper.SetClipboardDataAsync(formatted)).ConfigureAwait(false);
+#pragma warning restore RS0030
+                void ShowOk() => CinemaOsdWindow.ShowMessage($"已复制色值 · {formatted}");
+                if (uiDispatcher != null && !uiDispatcher.HasShutdownStarted)
+                {
+                    _ = uiDispatcher.BeginInvoke(DispatcherPriority.Background, new Action(ShowOk));
+                }
+                else
+                {
+                    ShowOk();
+                }
             }
             catch (Exception ex)
             {
-                Log.Warn("WPF Clipboard.SetDataObject failed for color picker, falling back to WinForms clipboard", ex);
-                try
+                Log.Error("Failed to copy color value to clipboard", ex);
+                void ShowErr() => CinemaOsdWindow.ShowMessage("复制色值失败", isError: true);
+                if (uiDispatcher != null && !uiDispatcher.HasShutdownStarted)
                 {
-                    System.Windows.Forms.Clipboard.SetText(formatted);
+                    _ = uiDispatcher.BeginInvoke(DispatcherPriority.Background, new Action(ShowErr));
                 }
-                catch (Exception ex2)
+                else
                 {
-                    Log.Error("Failed to copy color value to clipboard", ex2);
+                    ShowErr();
                 }
             }
-
-            Cancel();
-            CinemaOsdWindow.ShowMessage($"已复制色值 · {formatted}");
         }
 
         private void OnLumeShotShiftKeyDown()

@@ -94,8 +94,8 @@ namespace Greenshot.Base.Wpf
                 menu.Resources["GreenshotMenu.Muted"] = palette.MutedBrush;
                 menu.Resources["GreenshotMenu.Hover"] = palette.ButtonHoverBrush;
                 menu.Resources["GreenshotMenu.HoverForeground"] = palette.HighlightForegroundBrush;
-                menu.Resources["GreenshotMenu.CornerRadius"] = new CornerRadius(6);
-                menu.Resources["GreenshotMenu.ItemCornerRadius"] = new CornerRadius(4);
+                menu.Resources["GreenshotMenu.CornerRadius"] = new CornerRadius(0);
+                menu.Resources["GreenshotMenu.ItemCornerRadius"] = new CornerRadius(0);
                 return;
             }
 
@@ -142,8 +142,8 @@ namespace Greenshot.Base.Wpf
             menu.Resources["GreenshotMenu.Muted"] = muted;
             menu.Resources["GreenshotMenu.Hover"] = hover;
             menu.Resources["GreenshotMenu.HoverForeground"] = foreground;
-            menu.Resources["GreenshotMenu.CornerRadius"] = new CornerRadius(10);
-            menu.Resources["GreenshotMenu.ItemCornerRadius"] = new CornerRadius(6);
+            menu.Resources["GreenshotMenu.CornerRadius"] = new CornerRadius(0);
+            menu.Resources["GreenshotMenu.ItemCornerRadius"] = new CornerRadius(0);
         }
 
         /// <summary>
@@ -206,6 +206,44 @@ namespace Greenshot.Base.Wpf
                 };
             }
 
+            return item;
+        }
+
+        /// <summary>
+        /// Creates a crisp monochrome 16x16 vector icon bound to the menu's foreground brush.
+        /// </summary>
+        public static FrameworkElement CreateVectorGlyph(string pathData)
+        {
+            var path = new System.Windows.Shapes.Path
+            {
+                Data = Geometry.Parse(pathData),
+                StrokeThickness = 1.35,
+                StrokeStartLineCap = PenLineCap.Round,
+                StrokeEndLineCap = PenLineCap.Round,
+                StrokeLineJoin = PenLineJoin.Round,
+                Width = 16,
+                Height = 16,
+                Stretch = Stretch.None,
+                SnapsToDevicePixels = false
+            };
+            path.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty, "GreenshotMenu.Foreground");
+            return path;
+        }
+
+        /// <summary>
+        /// Creates a themed menu item with a crisp monochrome vector glyph and optional shortcut label.
+        /// </summary>
+        public static MenuItem CreateVectorItem(string text, string glyphPath, string shortcut = null, Action onClick = null)
+        {
+            var item = CreateItem(text, null, onClick);
+            if (!string.IsNullOrEmpty(glyphPath))
+            {
+                item.Icon = CreateVectorGlyph(glyphPath);
+            }
+            if (!string.IsNullOrEmpty(shortcut))
+            {
+                item.InputGestureText = shortcut;
+            }
             return item;
         }
 

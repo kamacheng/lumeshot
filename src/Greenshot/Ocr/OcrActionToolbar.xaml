@@ -2,25 +2,25 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              UseLayoutRounding="True"
-             SnapsToDevicePixels="False"
+             SnapsToDevicePixels="True"
              RenderOptions.EdgeMode="Unspecified"
-             TextOptions.TextFormattingMode="Ideal"
+             TextOptions.TextFormattingMode="Display"
              TextOptions.TextRenderingMode="Grayscale">
     <UserControl.Resources>
         <LinearGradientBrush x:Key="OcrGlassSpecularBorder" StartPoint="0,0" EndPoint="0,1">
-            <GradientStop Color="#4CFFFFFF" Offset="0" />
-            <GradientStop Color="#16FFFFFF" Offset="0.45" />
-            <GradientStop Color="#22FFFFFF" Offset="1" />
+            <GradientStop Color="#52FFFFFF" Offset="0" />
+            <GradientStop Color="#2CFFFFFF" Offset="0.40" />
+            <GradientStop Color="#20FFFFFF" Offset="1" />
         </LinearGradientBrush>
 
-        <SolidColorBrush x:Key="OcrDividerBrush" Color="#24FFFFFF" />
+        <SolidColorBrush x:Key="OcrDividerBrush" Color="#30FFFFFF" />
 
         <Style x:Key="OcrTextBtnStyle" TargetType="Button">
             <Setter Property="Height" Value="26" />
             <Setter Property="Padding" Value="9,0" />
             <Setter Property="Margin" Value="1.5,0" />
             <Setter Property="Background" Value="Transparent" />
-            <Setter Property="Foreground" Value="#D6FFFFFF" />
+            <Setter Property="Foreground" Value="#EEFFFFFF" />
             <Setter Property="FontFamily" Value="Segoe UI Variable Text, Microsoft YaHei UI, Segoe UI" />
             <Setter Property="FontSize" Value="11.5" />
             <Setter Property="FontWeight" Value="Medium" />
@@ -34,7 +34,7 @@
                                 Background="{TemplateBinding Background}"
                                 BorderBrush="Transparent"
                                 BorderThickness="1"
-                                CornerRadius="6.5"
+                                CornerRadius="0"
                                 Padding="{TemplateBinding Padding}">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                         </Border>
@@ -61,8 +61,8 @@
             <Setter Property="Height" Value="26" />
             <Setter Property="Padding" Value="11,0" />
             <Setter Property="Margin" Value="3,0,0,0" />
-            <Setter Property="Background" Value="#F2FFFFFF" />
-            <Setter Property="Foreground" Value="#111115" />
+            <Setter Property="Background" Value="#F6FFFFFF" />
+            <Setter Property="Foreground" Value="#101216" />
             <Setter Property="FontFamily" Value="Segoe UI Variable Text, Microsoft YaHei UI, Segoe UI" />
             <Setter Property="FontSize" Value="11.5" />
             <Setter Property="FontWeight" Value="SemiBold" />
@@ -74,7 +74,7 @@
                     <ControlTemplate TargetType="Button">
                         <Border x:Name="Bd"
                                 Background="{TemplateBinding Background}"
-                                CornerRadius="6.5"
+                                CornerRadius="0"
                                 Padding="{TemplateBinding Padding}">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                         </Border>
@@ -99,14 +99,14 @@
             <Setter Property="Height" Value="26" />
             <Setter Property="Margin" Value="2,0,0,0" />
             <Setter Property="Background" Value="Transparent" />
-            <Setter Property="Foreground" Value="#A8FFFFFF" />
+            <Setter Property="Foreground" Value="#CCFFFFFF" />
             <Setter Property="BorderThickness" Value="0" />
             <Setter Property="Focusable" Value="False" />
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="6.5">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="0">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                         </Border>
                         <ControlTemplate.Triggers>
@@ -130,15 +130,15 @@
 
         <!-- Expandable Smoked-Obsidian Text Editor Drawer (for exact sub-word letter selection & OCR typo correction) -->
         <Grid x:Name="EditorDrawer" Grid.Row="0" Margin="0,0,0,6" Visibility="Collapsed" HorizontalAlignment="Center">
-            <Border Background="#96000000" CornerRadius="10" IsHitTestVisible="False">
+            <Border Background="#96000000" CornerRadius="0" IsHitTestVisible="False">
                 <Border.Effect>
-                    <DropShadowEffect Color="#000000" BlurRadius="18" ShadowDepth="4" Opacity="0.48" Direction="270" />
+                    <DropShadowEffect Color="#000000" BlurRadius="16" ShadowDepth="4" Opacity="0.48" Direction="270" />
                 </Border.Effect>
             </Border>
-            <Border Background="#EE131419"
+            <Border Background="#F2101216"
                     BorderBrush="{StaticResource OcrGlassSpecularBorder}"
                     BorderThickness="1"
-                    CornerRadius="10"
+                    CornerRadius="0"
                     Padding="10,8"
                     MinWidth="340"
                     MaxWidth="520">
@@ -177,19 +177,19 @@
             </Border>
         </Grid>
 
-        <!-- Main Smoked-Obsidian OCR Action Capsule -->
+        <!-- Main Smoked-Obsidian OCR Action Bar -->
         <Grid x:Name="MainBarContainer" Grid.Row="1" HorizontalAlignment="Center">
-            <Border Background="#99000000" CornerRadius="10" IsHitTestVisible="False">
+            <Border Background="#99000000" CornerRadius="0" IsHitTestVisible="False">
                 <Border.Effect>
-                    <DropShadowEffect Color="#000000" BlurRadius="20" ShadowDepth="4" Opacity="0.50" Direction="270" />
+                    <DropShadowEffect Color="#000000" BlurRadius="18" ShadowDepth="4" Opacity="0.50" Direction="270" />
                 </Border.Effect>
             </Border>
 
-            <Border Background="#EB131419"
+            <Border Background="#F2101216"
                     BorderBrush="{StaticResource OcrGlassSpecularBorder}"
                     BorderThickness="1"
-                    CornerRadius="10"
-                    Padding="10,5,6,5">
+                    CornerRadius="0"
+                    Padding="10,5,5,5">
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <!-- Status readout -->
                     <TextBlock x:Name="StatusText"
@@ -199,9 +199,9 @@
                                FontSize="11.5"
                                FontWeight="Medium"
                                Typography.NumeralAlignment="Tabular"
-                               Foreground="#CCFFFFFF" />
+                               Foreground="#E2FFFFFF" />
 
-                    <Rectangle Width="1" Height="16" Margin="10,0,6,0" Fill="{StaticResource OcrDividerBrush}" />
+                    <Rectangle Width="1" Height="16" Margin="10,0,6,0" Fill="{StaticResource OcrDividerBrush}" RenderOptions.EdgeMode="Aliased" />
 
                     <Button x:Name="BtnSelectAll"
                             Style="{StaticResource OcrTextBtnStyle}"
@@ -221,16 +221,16 @@
                             ToolTip="将已选文字直接贴成毛玻璃便签 (F3)"
                             Click="OnPinTextClick" />
 
-                    <Rectangle Width="1" Height="16" Margin="5,0,4,0" Fill="{StaticResource OcrDividerBrush}" />
+                    <Rectangle Width="1" Height="16" Margin="5,0,4,0" Fill="{StaticResource OcrDividerBrush}" RenderOptions.EdgeMode="Aliased" />
 
                     <Button x:Name="BtnCopy"
                             Style="{StaticResource OcrConfirmBtnStyle}"
                             ToolTip="复制已选文字 (Enter / Ctrl+C)"
                             Click="OnCopyClick">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <Path Data="M1.2,5.8 L4.2,8.8 L10.2,2.8"
+                            <Path Data="M1.2,5.8 L4.4,9.0 L10.6,2.8"
                                   Width="12" Height="11" Stretch="None" Margin="0,1,4,0"
-                                  Stroke="#111115" StrokeThickness="1.75"
+                                  Stroke="#101216" StrokeThickness="2"
                                   StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
                             <TextBlock x:Name="CopyBtnLabel" Text="复制" VerticalAlignment="Center" />
                         </StackPanel>
@@ -240,10 +240,10 @@
                             Style="{StaticResource OcrCloseBtnStyle}"
                             ToolTip="退出 OCR (Esc)"
                             Click="OnCloseClick">
-                        <Path Data="M4.2,4.2 L11.8,11.8 M11.8,4.2 L4.2,11.8"
+                        <Path Data="M4,4 L12,12 M12,4 L4,12"
                               Width="16" Height="16" Stretch="None"
                               Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
-                              StrokeThickness="1.5" StrokeStartLineCap="Round" />
+                              StrokeThickness="1.75" StrokeStartLineCap="Square" StrokeEndLineCap="Square" />
                     </Button>
                 </StackPanel>
             </Border>

@@ -154,16 +154,13 @@ namespace Greenshot.Shell
             var menu = ThemedMenu.CreateContextMenu();
             var triggerManager = SimpleServiceProvider.Current.GetInstance<ITriggerManager>(isOptional: true) as TriggerManager ?? TriggerManager.Instance;
 
-            // Core LumeShot capture & pin actions with crisp monochrome vector glyphs (Plain Frame aesthetic)
-            AddRecipeMenuItem(menu, triggerManager, RecipeManager.RecipeIdRegion, "区域 / 窗口截图", conf.RegionHotkey,
+            // Core LumeShot capture & pin actions with crisp monochrome vector glyphs (5 items at rest, 1 divider)
+            AddRecipeMenuItem(menu, triggerManager, RecipeManager.RecipeIdRegion, "截图", conf.RegionHotkey,
                 "M 2,5 V 2 H 5 M 11,2 H 14 V 5 M 14,11 V 14 H 11 M 5,14 H 2 V 11 M 5,8 H 11 M 8,5 V 11");
-            AddRecipeMenuItem(menu, triggerManager, RecipeManager.RecipeIdFullScreen, "直截当前屏", conf.FullscreenHotkey,
+            AddRecipeMenuItem(menu, triggerManager, RecipeManager.RecipeIdFullScreen, "全屏截图", conf.FullscreenHotkey,
                 "M 2,3.5 H 14 V 11.5 H 2 Z M 5.5,14 H 10.5 M 8,11.5 V 14");
-            AddRecipeMenuItem(menu, triggerManager, RecipeManager.RecipeIdLastRegion, "重新截取上次区域", conf.LastregionHotkey,
-                "M 3,8 A 5,5 0 1 1 5.2,12.2 M 3,4.2 V 8 H 6.8",
-                enabled: conf.LastCapturedRegion != NativeRect.Empty);
 
-            var pinItem = AddVectorItem(menu, "贴图置顶（图片 / 文本）",
+            var pinItem = AddVectorItem(menu, "贴图",
                 "M 5.5,2.5 H 10.5 L 9.8,6.5 L 12,8.5 V 9.8 H 4 V 8.5 L 6.2,6.5 Z M 8,9.8 V 14",
                 () => PinManager.PinFromClipboard());
             if (!string.IsNullOrWhiteSpace(conf.ClipboardHotkey))
@@ -197,7 +194,7 @@ namespace Greenshot.Shell
 
                 if (PinManager.RestorableCount > 0)
                 {
-                    var restoreItem = AddVectorItem(menu, $"还原最近关闭贴图 ({PinManager.RestorableCount})",
+                    var restoreItem = AddVectorItem(menu, $"还原贴图 ({PinManager.RestorableCount})",
                         "M 3.5,7.5 A 4.8,4.8 0 1 1 5.5,11.8 M 3.5,4 V 7.5 H 7",
                         PinManager.RestoreLastClosed);
                     restoreItem.InputGestureText = "Ctrl+Shift+F3";
@@ -206,42 +203,19 @@ namespace Greenshot.Shell
 
             menu.Items.Add(ThemedMenu.CreateSeparator());
 
-            AddVectorItem(menu, "设置与快捷键...",
+            AddVectorItem(menu, "设置",
                 "M 8,5.4 A 2.6,2.6 0 1 0 8,10.6 A 2.6,2.6 0 1 0 8,5.4 M 8,2 V 3.6 M 8,12.4 V 14 M 2,8 H 3.6 M 12.4,8 H 14 M 3.8,3.8 L 4.9,4.9 M 11.1,11.1 L 12.2,12.2 M 12.2,3.8 L 11.1,4.9 M 4.9,11.1 L 3.8,12.2",
                 () => _shell.ShowSetting());
-            menu.Items.Add(ThemedMenu.CreateSeparator());
 
-            AddVectorItem(menu, "退出 LumeShot",
+            AddVectorItem(menu, "退出",
                 "M 5.5,3.2 A 5,5 0 1 0 10.5,3.2 M 8,2 V 7.5",
                 () => _shell.Exit());
             return menu;
         }
 
-        private static FrameworkElement CreateVectorGlyph(string pathData)
-        {
-            var path = new System.Windows.Shapes.Path
-            {
-                Data = Geometry.Parse(pathData),
-                StrokeThickness = 1.35,
-                StrokeStartLineCap = PenLineCap.Round,
-                StrokeEndLineCap = PenLineCap.Round,
-                StrokeLineJoin = PenLineJoin.Round,
-                Width = 16,
-                Height = 16,
-                Stretch = Stretch.None,
-                SnapsToDevicePixels = false
-            };
-            path.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty, "GreenshotMenu.Foreground");
-            return path;
-        }
-
         private static MenuItem AddVectorItem(ItemsControl parent, string text, string glyphPath, Action action)
         {
-            var item = ThemedMenu.CreateItem(text, null, () => RunLater(action));
-            if (!string.IsNullOrEmpty(glyphPath))
-            {
-                item.Icon = CreateVectorGlyph(glyphPath);
-            }
+            var item = ThemedMenu.CreateVectorItem(text, glyphPath, null, () => RunLater(action));
             parent.Items.Add(item);
             return item;
         }

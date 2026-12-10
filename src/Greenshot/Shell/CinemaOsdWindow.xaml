@@ -12,9 +12,9 @@
         ResizeMode="NoResize"
         SizeToContent="WidthAndHeight"
         UseLayoutRounding="True"
-        SnapsToDevicePixels="False"
+        SnapsToDevicePixels="True"
         RenderOptions.EdgeMode="Unspecified"
-        TextOptions.TextFormattingMode="Ideal"
+        TextOptions.TextFormattingMode="Display"
         TextOptions.TextRenderingMode="Grayscale">
     <!-- Smoked-obsidian monochrome micro-pill OSD: dedicated sibling drop shadow keeps text 100% vector-sharp & legible over bright white or dark scenes -->
     <Grid x:Name="RootPanel" Margin="14,10,18,16" Opacity="0" RenderTransformOrigin="0.0,0.5">
@@ -26,18 +26,18 @@
         </Grid.RenderTransform>
 
         <!-- Dedicated sibling shadow layer (NEVER wraps text so glyphs stay crisp!) -->
-        <Border Background="#A0000000" CornerRadius="8" IsHitTestVisible="False">
+        <Border Background="#A0000000" CornerRadius="0" IsHitTestVisible="False">
             <Border.Effect>
                 <DropShadowEffect Color="#000000" BlurRadius="16" ShadowDepth="3" Direction="270" Opacity="0.38"/>
             </Border.Effect>
         </Border>
 
-        <!-- Smoked-obsidian translucent glass pill with optical top-lit 1px specular border -->
+        <!-- Smoked-obsidian translucent glass bar with optical top-lit 1px specular border (0px sharp geometry) -->
         <Border x:Name="PillFrame"
-                CornerRadius="8"
+                CornerRadius="0"
                 Padding="12,7,14,7"
                 BorderThickness="1"
-                Background="#E6121216">
+                Background="#EA121318">
             <Border.BorderBrush>
                 <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
                     <GradientStop Color="#4CFFFFFF" Offset="0.0"/>
@@ -46,12 +46,12 @@
                 </LinearGradientBrush>
             </Border.BorderBrush>
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                <Ellipse x:Name="StatusDot"
-                         Width="5"
-                         Height="5"
-                         Margin="0,0,8,0"
-                         VerticalAlignment="Center"
-                         Fill="#D8FFFFFF"/>
+                <Rectangle x:Name="StatusDot"
+                           Width="4.5"
+                           Height="4.5"
+                           Margin="0,0,8,0"
+                           VerticalAlignment="Center"
+                           Fill="#D8FFFFFF"/>
                 <TextBlock x:Name="PrimaryText"
                            FontFamily="Segoe UI Variable Text, Microsoft YaHei UI, Segoe UI"
                            FontSize="12.5"
