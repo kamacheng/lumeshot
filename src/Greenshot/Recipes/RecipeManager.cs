@@ -68,6 +68,7 @@ namespace Greenshot.Recipes
         public const string RecipeIdWindow = "recipe_window";
         public const string RecipeIdActiveWindow = "recipe_active_window";
         public const string RecipeIdFullScreen = "recipe_fullscreen";
+        public const string RecipeIdQuickSaveFullScreen = "recipe_quicksave_fullscreen";
         public const string RecipeIdLastRegion = "recipe_lastregion";
         public const string RecipeIdClipboard = "recipe_clipboard";
         public const string RecipeIdFile = "recipe_file";
@@ -440,6 +441,26 @@ namespace Greenshot.Recipes
             // With more than one display a sub menu with "All" and each display
             fullScreenRecipe.AddTrigger(TriggerConfig.CreateMainMenu("Core.contextmenu_capturefullscreen", 40, "contextmenu_capturefullscreen.Image", TriggerConfig.ExpandDisplays));
             RegisterBuiltIn(fullScreenRecipe, disabled);
+
+            // 4b. Instant Full-Screen Capture & Auto-Save (Steam-style F12)
+            var quickSaveFullScreenRecipe = new CaptureRecipe(
+                RecipeIdQuickSaveFullScreen,
+                "全屏快存",
+                "Instantly capture the full screen and save directly to the configured folder")
+                .AddNode(RecipeStepConfig.CreateSource("acquire", CaptureSourceType.FullScreen)
+                    .Set("DelayMs", 0))
+                .AddNode(RecipeStepConfig.CreateDestinations("export", new[] { nameof(Greenshot.Base.WellKnownDestinations.FileNoDialog) })
+                    .Set("IfFileExists", nameof(Greenshot.Base.Core.Enums.FileExistsAction.AddNumber))
+                    .Set("CopyPathToClipboard", false)
+                    .Set("PromptQuality", false)
+                    .Set("AskForFilename", false))
+                .AddNode(RecipeStepConfig.CreateNotification("notify"));
+            quickSaveFullScreenRecipe.Flow = new RecipeFlowConfig("acquire")
+                .AddTransition("acquire", "export")
+                .AddTransition("export", "notify");
+            RecipeStepConfig.AddStandardSlots(quickSaveFullScreenRecipe, "export", "export");
+            quickSaveFullScreenRecipe.AddTrigger(TriggerConfig.CreateHotkey("${config.Core.QuickSaveFullscreenHotkey}", "Quick Save Fullscreen Hotkey"));
+            RegisterBuiltIn(quickSaveFullScreenRecipe, disabled);
 
             // 5. Last Region Capture
             var lastRegionRecipe = new CaptureRecipe(

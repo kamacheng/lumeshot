@@ -154,11 +154,13 @@ namespace Greenshot.Shell
             var menu = ThemedMenu.CreateContextMenu();
             var triggerManager = SimpleServiceProvider.Current.GetInstance<ITriggerManager>(isOptional: true) as TriggerManager ?? TriggerManager.Instance;
 
-            // Core LumeShot capture & pin actions with crisp monochrome vector glyphs (5 items at rest, 1 divider)
+            // Core LumeShot capture & pin actions with crisp monochrome vector glyphs
             AddRecipeMenuItem(menu, triggerManager, RecipeManager.RecipeIdRegion, "截图", conf.RegionHotkey,
                 "M 2,5 V 2 H 5 M 11,2 H 14 V 5 M 14,11 V 14 H 11 M 5,14 H 2 V 11 M 5,8 H 11 M 8,5 V 11");
             AddRecipeMenuItem(menu, triggerManager, RecipeManager.RecipeIdFullScreen, "全屏截图", conf.FullscreenHotkey,
                 "M 2,3.5 H 14 V 11.5 H 2 Z M 5.5,14 H 10.5 M 8,11.5 V 14");
+            AddRecipeMenuItem(menu, triggerManager, RecipeManager.RecipeIdQuickSaveFullScreen, "全屏快存", conf.QuickSaveFullscreenHotkey,
+                "M 2,3 H 14 V 11 H 2 Z M 8,5 V 13.5 M 5.5,11 L 8,13.5 L 10.5,11");
 
             var pinItem = AddVectorItem(menu, "贴图",
                 "M 5.5,2.5 H 10.5 L 9.8,6.5 L 12,8.5 V 9.8 H 4 V 8.5 L 6.2,6.5 Z M 8,9.8 V 14",

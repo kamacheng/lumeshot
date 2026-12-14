@@ -38,6 +38,7 @@ namespace Greenshot.Recipes
         private static readonly IReadOnlyList<(string Setting, Func<string> Name)> Settings = new (string, Func<string>)[]
         {
             ("FullscreenHotkey", () => Texts.Core.ContextmenuCapturefullscreen),
+            ("QuickSaveFullscreenHotkey", () => "全屏快存"),
             ("WindowHotkey", () => Texts.Core.ContextmenuCapturewindow),
             ("RegionHotkey", () => Texts.Core.ContextmenuCapturearea),
             ("LastregionHotkey", () => Texts.Core.ContextmenuCapturelastregion),

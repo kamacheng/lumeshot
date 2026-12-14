@@ -93,23 +93,6 @@
             <Setter Property="Margin" Value="0,7"/>
         </Style>
 
-        <!-- Micro Keycap Badge for Shortcut Cheat-Sheet -->
-        <Style x:Key="PfMiniKeycapBorderStyle" TargetType="Border">
-            <Setter Property="Background" Value="#1AFFFFFF"/>
-            <Setter Property="BorderBrush" Value="#2AFFFFFF"/>
-            <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="CornerRadius" Value="0"/>
-            <Setter Property="Padding" Value="6,1.5"/>
-            <Setter Property="VerticalAlignment" Value="Center"/>
-        </Style>
-
-        <Style x:Key="PfMiniKeycapTextStyle" TargetType="TextBlock">
-            <Setter Property="FontFamily" Value="Cascadia Mono, Consolas, Segoe UI Variable Text"/>
-            <Setter Property="FontSize" Value="11"/>
-            <Setter Property="Foreground" Value="#F0FFFFFF"/>
-            <Setter Property="VerticalAlignment" Value="Center"/>
-        </Style>
-
         <!-- Header Tab Button -->
         <Style x:Key="PfTabButtonStyle" TargetType="Button">
             <Setter Property="Background" Value="Transparent"/>
@@ -596,115 +579,57 @@
                     </StackPanel>
                 </Grid>
 
-                <!-- ==================== TAB 1: 快捷键 (3 Global Hotkeys + Categorized Micro-Keycap Reference) ==================== -->
-                <Grid x:Name="PageHotkeys" Visibility="Collapsed" Margin="26,14,26,18">
+                <!-- ==================== TAB 1: 快捷键 (Clean 4 Configurable Global Hotkeys Only) ==================== -->
+                <Grid x:Name="PageHotkeys" Visibility="Collapsed" Margin="26,16,26,18">
                     <StackPanel>
-                        <Grid Margin="0,0,0,8">
+                        <Grid Margin="0,0,0,12">
                             <TextBlock Text="全局热键" Style="{StaticResource PfSectionHeaderStyle}" Margin="0" VerticalAlignment="Center"/>
                             <Button Content="恢复默认" HorizontalAlignment="Right" Style="{StaticResource PfInlineActionStyle}" FontSize="11.5" Padding="6,2" Click="ResetHotkeys_Click"/>
                         </Grid>
 
-                        <Grid Margin="0,1">
-                            <TextBlock Text="截图" Style="{StaticResource PfRowLabelStyle}"/>
-                            <Button x:Name="HotkeyRegionBtn" Tag="Region" HorizontalAlignment="Right" Style="{StaticResource PfKeycapButtonStyle}" Click="HotkeyButton_Click"/>
+                        <Grid Margin="0,2">
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="截图" Style="{StaticResource PfRowLabelStyle}"/>
+                                <TextBlock Text="框选区域、标注或交互式取字" Style="{StaticResource PfRowCaptionStyle}"/>
+                            </StackPanel>
+                            <Button x:Name="HotkeyRegionBtn" Tag="Region" HorizontalAlignment="Right" VerticalAlignment="Center" Style="{StaticResource PfKeycapButtonStyle}" Click="HotkeyButton_Click"/>
                         </Grid>
 
-                        <Border Style="{StaticResource PfHairlineStyle}"/>
+                        <Border Style="{StaticResource PfHairlineStyle}" Margin="0,11"/>
 
-                        <Grid Margin="0,1">
-                            <TextBlock Text="全屏截图" Style="{StaticResource PfRowLabelStyle}"/>
-                            <Button x:Name="HotkeyFullscreenBtn" Tag="Fullscreen" HorizontalAlignment="Right" Style="{StaticResource PfKeycapButtonStyle}" Click="HotkeyButton_Click"/>
+                        <Grid Margin="0,2">
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="全屏截图" Style="{StaticResource PfRowLabelStyle}"/>
+                                <TextBlock Text="截取全屏并复制到剪贴板" Style="{StaticResource PfRowCaptionStyle}"/>
+                            </StackPanel>
+                            <Button x:Name="HotkeyFullscreenBtn" Tag="Fullscreen" HorizontalAlignment="Right" VerticalAlignment="Center" Style="{StaticResource PfKeycapButtonStyle}" Click="HotkeyButton_Click"/>
                         </Grid>
 
-                        <Border Style="{StaticResource PfHairlineStyle}"/>
+                        <Border Style="{StaticResource PfHairlineStyle}" Margin="0,11"/>
 
-                        <Grid Margin="0,1">
-                            <TextBlock Text="贴图" Style="{StaticResource PfRowLabelStyle}"/>
-                            <Button x:Name="HotkeyPinBtn" Tag="Pin" HorizontalAlignment="Right" Style="{StaticResource PfKeycapButtonStyle}" Click="HotkeyButton_Click"/>
+                        <Grid Margin="0,2">
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="全屏快存" Style="{StaticResource PfRowLabelStyle}"/>
+                                <TextBlock Text="一键全屏截图并自动保存到目录" Style="{StaticResource PfRowCaptionStyle}"/>
+                            </StackPanel>
+                            <Button x:Name="HotkeyQuickSaveFullscreenBtn" Tag="QuickSaveFullscreen" HorizontalAlignment="Right" VerticalAlignment="Center" Style="{StaticResource PfKeycapButtonStyle}" Click="HotkeyButton_Click"/>
+                        </Grid>
+
+                        <Border Style="{StaticResource PfHairlineStyle}" Margin="0,11"/>
+
+                        <Grid Margin="0,2">
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="贴图" Style="{StaticResource PfRowLabelStyle}"/>
+                                <TextBlock Text="将剪贴板内容或选区置顶贴图" Style="{StaticResource PfRowCaptionStyle}"/>
+                            </StackPanel>
+                            <Button x:Name="HotkeyPinBtn" Tag="Pin" HorizontalAlignment="Right" VerticalAlignment="Center" Style="{StaticResource PfKeycapButtonStyle}" Click="HotkeyButton_Click"/>
                         </Grid>
 
                         <TextBlock x:Name="HotkeyHintText"
                                    Text="点击按键框录入 · Esc 取消 · Backspace 清空"
                                    FontSize="11.2"
                                    Foreground="{StaticResource PfTextHint}"
-                                   Margin="0,10,0,0"/>
-
-                        <Border Style="{StaticResource PfHairlineStyle}" Margin="0,14,0,12"/>
-
-                        <!-- Two-column categorized micro-keycap reference -->
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="20"/>
-                                <ColumnDefinition Width="*"/>
-                            </Grid.ColumnDefinitions>
-
-                            <!-- Left: 截屏与取字 -->
-                            <StackPanel Grid.Column="0">
-                                <TextBlock Text="截屏与取字" FontSize="11.5" FontWeight="Medium" Foreground="{StaticResource PfTextMuted}" Margin="0,0,0,8"/>
-
-                                <DockPanel Margin="0,3.5">
-                                    <Border Style="{StaticResource PfMiniKeycapBorderStyle}" DockPanel.Dock="Left">
-                                        <TextBlock Text="T" Style="{StaticResource PfMiniKeycapTextStyle}"/>
-                                    </Border>
-                                    <TextBlock Text="交互式取字 (OCR)" FontSize="11.8" Foreground="{StaticResource PfTextSecondary}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
-                                </DockPanel>
-
-                                <DockPanel Margin="0,3.5">
-                                    <Border Style="{StaticResource PfMiniKeycapBorderStyle}" DockPanel.Dock="Left">
-                                        <TextBlock Text="R" Style="{StaticResource PfMiniKeycapTextStyle}"/>
-                                    </Border>
-                                    <TextBlock Text="恢复历史选区" FontSize="11.8" Foreground="{StaticResource PfTextSecondary}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
-                                </DockPanel>
-
-                                <DockPanel Margin="0,3.5">
-                                    <Border Style="{StaticResource PfMiniKeycapBorderStyle}" DockPanel.Dock="Left">
-                                        <TextBlock Text="C / Shift" Style="{StaticResource PfMiniKeycapTextStyle}"/>
-                                    </Border>
-                                    <TextBlock Text="取色 / 切换格式" FontSize="11.8" Foreground="{StaticResource PfTextSecondary}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
-                                </DockPanel>
-
-                                <DockPanel Margin="0,3.5">
-                                    <Border Style="{StaticResource PfMiniKeycapBorderStyle}" DockPanel.Dock="Left">
-                                        <TextBlock Text="K" Style="{StaticResource PfMiniKeycapTextStyle}"/>
-                                    </Border>
-                                    <TextBlock Text="截屏内全部按键" FontSize="11.8" Foreground="{StaticResource PfTextSecondary}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
-                                </DockPanel>
-                            </StackPanel>
-
-                            <!-- Right: 贴图操作 -->
-                            <StackPanel Grid.Column="2">
-                                <TextBlock Text="贴图操作" FontSize="11.5" FontWeight="Medium" Foreground="{StaticResource PfTextMuted}" Margin="0,0,0,8"/>
-
-                                <DockPanel Margin="0,3.5">
-                                    <Border Style="{StaticResource PfMiniKeycapBorderStyle}" DockPanel.Dock="Left">
-                                        <TextBlock Text="Space / T" Style="{StaticResource PfMiniKeycapTextStyle}"/>
-                                    </Border>
-                                    <TextBlock Text="标注 / 贴图取字" FontSize="11.8" Foreground="{StaticResource PfTextSecondary}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
-                                </DockPanel>
-
-                                <DockPanel Margin="0,3.5">
-                                    <Border Style="{StaticResource PfMiniKeycapBorderStyle}" DockPanel.Dock="Left">
-                                        <TextBlock Text="Shift+F3" Style="{StaticResource PfMiniKeycapTextStyle}"/>
-                                    </Border>
-                                    <TextBlock Text="隐藏 / 显示贴图" FontSize="11.8" Foreground="{StaticResource PfTextSecondary}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
-                                </DockPanel>
-
-                                <DockPanel Margin="0,3.5">
-                                    <Border Style="{StaticResource PfMiniKeycapBorderStyle}" DockPanel.Dock="Left">
-                                        <TextBlock Text="Alt+F3" Style="{StaticResource PfMiniKeycapTextStyle}"/>
-                                    </Border>
-                                    <TextBlock Text="切换鼠标穿透" FontSize="11.8" Foreground="{StaticResource PfTextSecondary}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
-                                </DockPanel>
-
-                                <DockPanel Margin="0,3.5">
-                                    <Border Style="{StaticResource PfMiniKeycapBorderStyle}" DockPanel.Dock="Left">
-                                        <TextBlock Text="Ctrl+Shift+F3" Style="{StaticResource PfMiniKeycapTextStyle}"/>
-                                    </Border>
-                                    <TextBlock Text="还原关闭贴图" FontSize="11.8" Foreground="{StaticResource PfTextSecondary}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
-                                </DockPanel>
-                            </StackPanel>
-                        </Grid>
+                                   Margin="0,18,0,0"/>
                     </StackPanel>
                 </Grid>
 
@@ -750,7 +675,7 @@
                                        Foreground="{StaticResource PfTextPrimary}"
                                        Margin="0,8,0,0"/>
                             <TextBlock x:Name="VersionSubtitleText"
-                                       Text="v1.2.1 · Windows 11 轻量截屏与贴图"
+                                       Text="v1.2.2 · Windows 11 轻量截屏与贴图"
                                        HorizontalAlignment="Center"
                                        FontSize="12"
                                        Foreground="{StaticResource PfTextMuted}"

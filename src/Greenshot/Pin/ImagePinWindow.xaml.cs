@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO;
@@ -8,6 +9,7 @@ using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -44,7 +46,8 @@ namespace Greenshot.Pin
         private const double ShadowPad = 10.0;
         private const double MinZoom = 0.20;
         private const double MaxZoom = 5.00;
-        private const double ZoomStep = 1.12;
+        private const double WheelZoomFactor = 1.10;
+        private const double WheelZoomTauMs = 52.0;
         private const double MinOpacity = 0.10;
         private const int GwlExStyle = -20;
         private const int WsExToolWindow = 0x00000080;
@@ -57,6 +60,9 @@ namespace Greenshot.Pin
 
         [DllImport("user32.dll")]
         private static extern short GetAsyncKeyState(int vKey);
+
+        [DllImport("user32.dll")]
+        private static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
 
         [DllImport("user32.dll")]
         private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int x, int y, int cx, int cy, uint uFlags);
@@ -74,6 +80,15 @@ namespace Greenshot.Pin
             public int Y;
         }
 
+        [StructLayout(LayoutKind.Sequential)]
+        private struct RECT
+        {
+            public int Left;
+            public int Top;
+            public int Right;
+            public int Bottom;
+        }
+
         private const int VkControl = 0x11;
         private const uint MonitorDefaultToNearest = 2;
         private const uint SwpNoZOrder = 0x0004;
@@ -89,6 +104,25 @@ namespace Greenshot.Pin
         private readonly double _initialTop;
 
         private double _zoom = 1.0;
+        private readonly PinZoomProxy _zoomProxy = new PinZoomProxy();
+        private readonly Stopwatch _zoomFrameClock = new Stopwatch();
+        private double _wheelTargetZoom = 1.0;
+        private System.Windows.Point _wheelCenterPx;
+        private bool _isWheelZooming;
+        private bool _isBorderDragging;
+        private bool _dragZoomDirty;
+        private double _dragStartZoom;
+        private double _dragPendingZoom;
+        private System.Drawing.Point _dragStartCursor;
+        private System.Windows.Point _dragAnchorPx;
+        private Vector _dragDirection;
+        private bool _zoomHandoffPending;
+        private int _zoomHandoffRealFrames;
+        private double _zoomHandoffMinMs;
+        private double _zoomHandoffLastTickMs;
+        private TimeSpan _zoomHandoffLastRt;
+        private readonly Stopwatch _zoomHandoffClock = new Stopwatch();
+        private DispatcherTimer _zoomTrimTimer;
         private double _pinOpacity = 1.0;
         private bool _isClickThrough;
         private bool _isAnnotating;
@@ -167,7 +201,9 @@ namespace Greenshot.Pin
 
             SourceInitialized += OnSourceInitialized;
             Loaded += OnLoaded;
+            Closing += (_, _) => CancelZoomSessionImmediate();
             Closed += OnClosed;
+            AnnotationHost.StateChanged += () => _zoomProxy.InvalidateSource();
             LocationChanged += (_, _) => RepositionToolbar();
             SizeChanged += (_, _) => RepositionToolbar();
             MouseEnter += (_, _) => UpdateRimVisual();
@@ -207,6 +243,7 @@ namespace Greenshot.Pin
         {
             if (hidden)
             {
+                CancelZoomSessionImmediate();
                 if (_toolbarWindow != null) _toolbarWindow.Visibility = Visibility.Hidden;
                 if (_ocrToolbarWindow != null) _ocrToolbarWindow.Visibility = Visibility.Hidden;
                 Visibility = Visibility.Hidden;
@@ -353,8 +390,8 @@ namespace Greenshot.Pin
                 _zoom = Math.Max(MinZoom, fit);
 
                 int padPx = (int)Math.Round(ShadowPad * monScale);
-                int pw = Math.Max(36, (int)Math.Round(_pixelWidth * _zoom)) + padPx * 2;
-                int ph = Math.Max(36, (int)Math.Round(_pixelHeight * _zoom)) + padPx * 2;
+                int pw = Math.Max(1, (int)Math.Round(_pixelWidth * _zoom)) + padPx * 2;
+                int ph = Math.Max(1, (int)Math.Round(_pixelHeight * _zoom)) + padPx * 2;
                 int px = work.Left + (work.Width - pw) / 2;
                 int py = work.Top + (work.Height - ph) / 2;
 
@@ -370,7 +407,7 @@ namespace Greenshot.Pin
                     Width = pw / monScale;
                     Height = ph / monScale;
                 }
-                RenderOptions.SetBitmapScalingMode(BaseImage, _zoom >= 0.999 ? BitmapScalingMode.NearestNeighbor : BitmapScalingMode.HighQuality);
+                UpdateBitmapSampling();
                 AnnotationHost.DisplayScale = Math.Max(0.25, _zoom / monScale);
             }
 
@@ -393,10 +430,21 @@ namespace Greenshot.Pin
             OuterGrid.BeginAnimation(OpacityProperty, new DoubleAnimation(0.0, 1.0, dur) { EasingFunction = ease });
         }
 
-        private void ShowMicroHud(string text)
+        private void ShowMicroHud(string text, bool immediate = false)
         {
-            MicroHudText.Text = text;
-            if (SystemParameters.ClientAreaAnimation)
+            if (MicroHudText.Text != text) MicroHudText.Text = text;
+            if (immediate)
+            {
+                MicroHud.BeginAnimation(OpacityProperty, null);
+                MicroHud.Opacity = 1.0;
+            }
+            else if (_microHudTimer?.IsEnabled == true)
+            {
+                _microHudTimer.Stop();
+                _microHudTimer.Start();
+                return;
+            }
+            else if (SystemParameters.ClientAreaAnimation)
             {
                 MicroHud.BeginAnimation(OpacityProperty, new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(90)));
             }
@@ -429,6 +477,8 @@ namespace Greenshot.Pin
         internal void Rotate90Clockwise()
         {
             if (_cleanBaseBitmap == null) return;
+            CancelZoomSessionImmediate();
+            _zoomProxy.InvalidateSource();
             if (_isSelectingOcr)
             {
                 ExitOcrSelectMode();
@@ -487,6 +537,9 @@ namespace Greenshot.Pin
                 _activeOcrPinInstance = null;
             }
             _microHudTimer?.Stop();
+            _zoomTrimTimer?.Stop();
+            CancelZoomSessionImmediate();
+            _zoomProxy.Dispose();
             CloseToolbarWindow();
             CloseOcrToolbarWindow();
             PinManager.Unregister(this);
@@ -517,69 +570,127 @@ namespace Greenshot.Pin
             }
         }
 
-        private void ApplyZoomLayout(bool preserveCenter)
+        private void ApplyZoomLayout(bool preserveCenter, System.Windows.Point? screenAnchor = null, Vector direction = default)
+        {
+            PositionZoomWindow(_zoom, preserveCenter, screenAnchor, direction);
+            UpdateZoomVisuals();
+            RepositionToolbar();
+        }
+
+        private System.Windows.Size GetZoomedImageSize(double zoom)
         {
             var dpi = VisualTreeHelper.GetDpi(this);
-            double scaleX = Math.Max(0.5, dpi.DpiScaleX);
-            double scaleY = Math.Max(0.5, dpi.DpiScaleY);
+            return new System.Windows.Size(
+                Math.Max(1, Math.Round(_pixelWidth * zoom)) / dpi.DpiScaleX,
+                Math.Max(1, Math.Round(_pixelHeight * zoom)) / dpi.DpiScaleY);
+        }
 
-            double curW = double.IsNaN(Width) || Width <= 0 ? ActualWidth : Width;
-            double curH = double.IsNaN(Height) || Height <= 0 ? ActualHeight : Height;
-            double curL = double.IsNaN(Left) ? 100.0 : Left;
-            double curT = double.IsNaN(Top) ? 100.0 : Top;
+        private void ComputeZoomPhysicalRect(
+            double zoom,
+            bool preserveCenter,
+            System.Windows.Point? screenAnchorPx,
+            Vector direction,
+            out int winX,
+            out int winY,
+            out int imgW,
+            out int imgH,
+            out int padPx,
+            out double scaleX,
+            out double scaleY)
+        {
+            var dpi = VisualTreeHelper.GetDpi(this);
+            scaleX = Math.Max(0.5, dpi.DpiScaleX);
+            scaleY = Math.Max(0.5, dpi.DpiScaleY);
+            padPx = (int)Math.Round(ShadowPad * scaleX);
+            imgW = Math.Max(1, (int)Math.Round(_pixelWidth * zoom));
+            imgH = Math.Max(1, (int)Math.Round(_pixelHeight * zoom));
+            int winW = imgW + padPx * 2;
+            int winH = imgH + padPx * 2;
 
-            double contentW = Math.Max(36.0, (_pixelWidth * _zoom) / scaleX);
-            double contentH = Math.Max(36.0, (_pixelHeight * _zoom) / scaleY);
-            double newW = Math.Round(contentW + ShadowPad * 2.0);
-            double newH = Math.Round(contentH + ShadowPad * 2.0);
+            double curL = double.IsNaN(Left) ? 100.0 * scaleX : Left * scaleX;
+            double curT = double.IsNaN(Top) ? 100.0 * scaleY : Top * scaleY;
+            double curW = (double.IsNaN(Width) || Width <= 0 ? ActualWidth : Width) * scaleX;
+            double curH = (double.IsNaN(Height) || Height <= 0 ? ActualHeight : Height) * scaleY;
+
+            var hwnd = new WindowInteropHelper(this).Handle;
+            if (hwnd != IntPtr.Zero && IsLoaded && GetWindowRect(hwnd, out var rc) && rc.Right > rc.Left && rc.Bottom > rc.Top)
+            {
+                curL = rc.Left;
+                curT = rc.Top;
+                curW = rc.Right - rc.Left;
+                curH = rc.Bottom - rc.Top;
+            }
 
             double newL = curL;
             double newT = curT;
-            if (preserveCenter && curW > 0 && curH > 0)
+            if (screenAnchorPx.HasValue)
             {
-                newL = Math.Round(curL + curW * 0.5 - newW * 0.5);
-                newT = Math.Round(curT + curH * 0.5 - newH * 0.5);
+                newL = screenAnchorPx.Value.X - winW * (1.0 - direction.X) * 0.5;
+                newT = screenAnchorPx.Value.Y - winH * (1.0 - direction.Y) * 0.5;
+            }
+            else if (preserveCenter && curW > 0 && curH > 0)
+            {
+                newL = curL + curW * 0.5 - winW * 0.5;
+                newT = curT + curH * 0.5 - winH * 0.5;
             }
 
-            // Keep at least 48 DIPs reachable inside the virtual screen so a pin can never vanish off-screen
-            double vLeft = SystemParameters.VirtualScreenLeft;
-            double vTop = SystemParameters.VirtualScreenTop;
-            double vRight = vLeft + SystemParameters.VirtualScreenWidth;
-            double vBottom = vTop + SystemParameters.VirtualScreenHeight;
-            newL = Math.Max(vLeft - newW + 48.0, Math.Min(vRight - 48.0, newL));
-            newT = Math.Max(vTop - newH + 48.0, Math.Min(vBottom - 48.0, newT));
+            var desktop = System.Windows.Forms.SystemInformation.VirtualScreen;
+            double visibleW = Math.Min(48.0 * scaleX, winW);
+            double visibleH = Math.Min(48.0 * scaleY, winH);
+            newL = Math.Max(desktop.Left - winW + visibleW, Math.Min(desktop.Right - visibleW, newL));
+            newT = Math.Max(desktop.Top - winH + visibleH, Math.Min(desktop.Bottom - visibleH, newT));
+
+            winX = (int)Math.Round(newL);
+            winY = (int)Math.Round(newT);
+        }
+
+        private void PositionZoomWindow(double zoom, bool preserveCenter, System.Windows.Point? screenAnchor, Vector direction = default)
+        {
+            ComputeZoomPhysicalRect(zoom, preserveCenter, screenAnchor, direction,
+                out int winX, out int winY, out int imgW, out int imgH, out int padPx, out double scaleX, out double scaleY);
+            int winW = imgW + padPx * 2;
+            int winH = imgH + padPx * 2;
 
             var hwnd = new WindowInteropHelper(this).Handle;
             if (hwnd != IntPtr.Zero && IsLoaded)
             {
-                // Single atomic Win32 move+resize prevents 4x WPF layered redraws per wheel tick
-                SetWindowPos(hwnd, IntPtr.Zero,
-                    (int)Math.Round(newL * scaleX),
-                    (int)Math.Round(newT * scaleY),
-                    (int)Math.Round(newW * scaleX),
-                    (int)Math.Round(newH * scaleY),
-                    SwpNoZOrder | SwpNoActivate);
+                // Single atomic Win32 move+resize prevents 4x WPF layered redraws
+                SetWindowPos(hwnd, IntPtr.Zero, winX, winY, winW, winH, SwpNoZOrder | SwpNoActivate);
             }
             else
             {
-                Width = newW;
-                Height = newH;
-                Left = newL;
-                Top = newT;
+                Width = winW / scaleX;
+                Height = winH / scaleY;
+                Left = winX / scaleX;
+                Top = winY / scaleY;
             }
+        }
 
-            // Crisp 1:1 / magnified pixels; smooth downscale when shrunk below 100%
-            RenderOptions.SetBitmapScalingMode(BaseImage, _zoom >= 0.999 ? BitmapScalingMode.NearestNeighbor : BitmapScalingMode.HighQuality);
-            AnnotationHost.DisplayScale = Math.Max(0.25, _zoom / scaleX);
+        private void UpdateBitmapSampling()
+        {
+            // At fractional scales nearest-neighbor makes individual text strokes jump between pixels.
+            var mode = _zoom < 1 ? BitmapScalingMode.HighQuality : BitmapScalingMode.Linear;
+            if (_zoom >= 1 && Math.Abs(_zoom - Math.Round(_zoom)) < 0.000001)
+            {
+                mode = BitmapScalingMode.NearestNeighbor;
+            }
+            RenderOptions.SetBitmapScalingMode(BaseImage, mode);
+        }
+
+        private void UpdateZoomVisuals()
+        {
+            UpdateBitmapSampling();
+            AnnotationHost.DisplayScale = Math.Max(0.25, _zoom / VisualTreeHelper.GetDpi(this).DpiScaleX);
             if (_isSelectingOcr)
             {
                 RedrawPinOcrOverlay();
             }
-            RepositionToolbar();
         }
 
         private void UpdateRimVisual()
         {
+            ResizeHandles.Visibility = _isClickThrough || _isAnnotating || _isSelectingOcr
+                ? Visibility.Collapsed : Visibility.Visible;
             if (_isClickThrough)
             {
                 RimBorder.Visibility = Visibility.Collapsed;
@@ -696,8 +807,89 @@ namespace Greenshot.Pin
 
         #region Mouse & Keyboard Interactions
 
+        private void OnBorderDragStarted(object sender, DragStartedEventArgs e)
+        {
+            CancelZoomSessionImmediate();
+            var handle = (Thumb)e.OriginalSource;
+            _dragDirection = new Vector(Grid.GetColumn(handle) - 1, Grid.GetRow(handle) - 1);
+            _dragStartZoom = _zoom;
+            _dragPendingZoom = _zoom;
+            _dragStartCursor = System.Windows.Forms.Cursor.Position;
+
+            var hwnd = new WindowInteropHelper(this).Handle;
+            if (hwnd != IntPtr.Zero && IsLoaded && GetWindowRect(hwnd, out var rc) && rc.Right > rc.Left && rc.Bottom > rc.Top)
+            {
+                _dragAnchorPx = new System.Windows.Point(
+                    rc.Left + (rc.Right - rc.Left) * (1.0 - _dragDirection.X) * 0.5,
+                    rc.Top + (rc.Bottom - rc.Top) * (1.0 - _dragDirection.Y) * 0.5);
+            }
+            else
+            {
+                _dragAnchorPx = PointToScreen(new System.Windows.Point(
+                    ActualWidth * (1.0 - _dragDirection.X) * 0.5,
+                    ActualHeight * (1.0 - _dragDirection.Y) * 0.5));
+            }
+
+            _isBorderDragging = true;
+            _dragZoomDirty = false;
+        }
+
+        private void OnBorderDragDelta(object sender, DragDeltaEventArgs e)
+        {
+            var cursor = System.Windows.Forms.Cursor.Position;
+            var movement = new Vector(cursor.X - _dragStartCursor.X, cursor.Y - _dragStartCursor.Y);
+            // Project physical cursor travel onto the edge normal or the image diagonal.
+            var axis = new Vector(_dragDirection.X * _pixelWidth, _dragDirection.Y * _pixelHeight);
+            if (axis.LengthSquared <= 0) return;
+
+            double nextZoom = Math.Max(MinZoom, Math.Min(MaxZoom, _dragStartZoom + (movement * axis) / axis.LengthSquared));
+            if (!_zoomProxy.IsVisible)
+            {
+                if (Math.Abs(nextZoom - _zoom) < 0.0005) return;
+                if (TryBeginZoomProxy(nextZoom, preserveCenter: false, screenAnchorPx: _dragAnchorPx, direction: _dragDirection, hudZoom: nextZoom))
+                {
+                    _zoom = nextZoom;
+                    _dragPendingZoom = nextZoom;
+                    _dragZoomDirty = false;
+                    CompositionTarget.Rendering += OnZoomRenderTick;
+                    return;
+                }
+                SetZoom(nextZoom, _dragAnchorPx);
+                return;
+            }
+
+            _dragPendingZoom = nextZoom;
+            _dragZoomDirty = true;
+        }
+
+        private void OnBorderDragCompleted(object sender, DragCompletedEventArgs e)
+        {
+            if (!_isBorderDragging) return;
+            _isBorderDragging = false;
+            if (_dragZoomDirty)
+            {
+                _zoom = _dragPendingZoom;
+                _dragZoomDirty = false;
+            }
+            if (_zoomProxy.IsVisible)
+            {
+                BeginZoomHandoff(preserveCenter: false, screenAnchorPx: _dragAnchorPx, direction: _dragDirection);
+            }
+        }
+
         private void OnPinPreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
         {
+            if (_isWheelZooming || _zoomHandoffPending)
+            {
+                CancelZoomSessionImmediate();
+            }
+            if (!_isAnnotating && !_isSelectingOcr && e.ClickCount == 2)
+            {
+                e.Handled = true;
+                Close();
+                return;
+            }
+
             if (!_isAnnotating || !AnnotationHost.IsEditingText)
             {
                 return;
@@ -744,14 +936,6 @@ namespace Greenshot.Pin
                 return;
             }
 
-            // Double-click closes pin into restore stack
-            if (e.ClickCount == 2)
-            {
-                e.Handled = true;
-                Close();
-                return;
-            }
-
             if (e.ButtonState == MouseButtonState.Pressed)
             {
                 try { DragMove(); } catch { }
@@ -761,6 +945,7 @@ namespace Greenshot.Pin
         private void OnPinPreviewMouseRightButtonDown(object sender, MouseButtonEventArgs e)
         {
             e.Handled = true;
+            if (ResizeHandles.IsMouseCaptureWithin) return;
 
             if (_isSelectingOcr)
             {
@@ -795,6 +980,7 @@ namespace Greenshot.Pin
         private void OnPinMouseWheel(object sender, MouseWheelEventArgs e)
         {
             e.Handled = true;
+            if (ResizeHandles.IsMouseCaptureWithin) return;
             bool ctrlDown = (GetAsyncKeyState(VkControl) & 0x8000) != 0 || (Keyboard.Modifiers & ModifierKeys.Control) != 0;
             if (ctrlDown)
             {
@@ -803,20 +989,291 @@ namespace Greenshot.Pin
                 return;
             }
 
-            double target = e.Delta > 0 ? _zoom * ZoomStep : _zoom / ZoomStep;
-            if ((_zoom < 1.0 && target > 1.0) || (_zoom > 1.0 && target < 1.0))
+            if (e.Delta != 0)
             {
-                target = 1.0;
+                StartWheelZoom(e.Delta / (double)Mouse.MouseWheelDeltaForOneLine);
             }
-            SetZoom(target);
         }
 
-        private void SetZoom(double newZoom)
+        private uint GetCurrentRimArgb()
         {
+            if (_isClickThrough) return 0x92FFFFFFu;
+            if (_isSelectingOcr) return 0xE03CB371u;
+            if (_isAnnotating) return 0xDCFFFFFFu;
+            return (IsMouseOver || IsActive) ? 0x88FFFFFFu : 0x3CFFFFFFu;
+        }
+
+        private bool TryBeginZoomProxy(double initialZoom, bool preserveCenter, System.Windows.Point? screenAnchorPx, Vector direction, double hudZoom)
+        {
+            if (!IsVisible || !IsLoaded) return false;
+            var hwnd = new WindowInteropHelper(this).Handle;
+            if (hwnd == IntPtr.Zero) return false;
+
+            ComputeZoomPhysicalRect(initialZoom, preserveCenter, screenAnchorPx, direction,
+                out int winX, out int winY, out int imgW, out int imgH, out int padPx, out double scaleX, out _);
+            if (!PinZoomProxy.CanRenderSize(imgW + padPx * 2, imgH + padPx * 2)) return false;
+
+            _zoomTrimTimer?.Stop();
+            CancelZoomHandoffOnly();
+
+            if (!_zoomProxy.HasSource)
+            {
+                if (AnnotationHost.Items.Count > 0)
+                {
+                    using var merged = RenderCurrentMergedBitmap();
+                    if (merged != null) _zoomProxy.SetSourceBitmap(merged);
+                }
+                else if (_cleanBaseBitmap != null)
+                {
+                    _zoomProxy.SetSourceBitmap(_cleanBaseBitmap);
+                }
+            }
+            if (!_zoomProxy.HasSource) return false;
+
+            string hud = $"{Math.Round(hudZoom * 100):0}%";
+            bool ok = _zoomProxy.RenderFrame(hwnd, Topmost, winX, winY, imgW, imgH, padPx, _showShadow, _pinOpacity, scaleX, hud, GetCurrentRimArgb());
+            if (ok)
+            {
+                OuterGrid.Visibility = Visibility.Hidden;
+            }
+            return ok;
+        }
+
+        private void StartWheelZoom(double wheelSteps)
+        {
+            double baseTarget = _isWheelZooming ? _wheelTargetZoom : _zoom;
+            double rawTarget = baseTarget * Math.Pow(WheelZoomFactor, wheelSteps);
+            // Clean magnetic snap to exact 100% (1:1 pixels) when crossing or landing near 1.0
+            if ((baseTarget < 0.995 && rawTarget > 1.005) || (baseTarget > 1.005 && rawTarget < 0.995) || Math.Abs(rawTarget - 1.0) < 0.022)
+            {
+                rawTarget = 1.0;
+            }
+            double target = Math.Max(MinZoom, Math.Min(MaxZoom, rawTarget));
+            if (Math.Abs(target - baseTarget) < 0.0005 && !_isWheelZooming) return;
+
+            if (!IsVisible || !IsLoaded || !SystemParameters.ClientAreaAnimation)
+            {
+                SetZoom(target);
+                return;
+            }
+
+            if (!_isWheelZooming)
+            {
+                // Anchor to exact physical window center so zooming stays rock-steady
+                var hwnd = new WindowInteropHelper(this).Handle;
+                if (hwnd != IntPtr.Zero && GetWindowRect(hwnd, out var rc) && rc.Right > rc.Left && rc.Bottom > rc.Top)
+                {
+                    _wheelCenterPx = new System.Windows.Point((rc.Left + rc.Right) * 0.5, (rc.Top + rc.Bottom) * 0.5);
+                }
+                else
+                {
+                    _wheelCenterPx = PointToScreen(new System.Windows.Point(ActualWidth * 0.5, ActualHeight * 0.5));
+                }
+
+                if (!TryBeginZoomProxy(_zoom, preserveCenter: true, screenAnchorPx: _wheelCenterPx, direction: default, hudZoom: target))
+                {
+                    SetZoom(target);
+                    return;
+                }
+
+                _isWheelZooming = true;
+                _zoomFrameClock.Restart();
+                CompositionTarget.Rendering += OnZoomRenderTick;
+            }
+
+            _wheelTargetZoom = target;
+        }
+
+        private void OnZoomRenderTick(object sender, EventArgs e)
+        {
+            var hwnd = new WindowInteropHelper(this).Handle;
+            if (hwnd == IntPtr.Zero || !_zoomProxy.IsVisible)
+            {
+                CancelZoomSessionImmediate();
+                return;
+            }
+
+            if (_isBorderDragging)
+            {
+                if (!_dragZoomDirty) return;
+                _dragZoomDirty = false;
+                _zoom = _dragPendingZoom;
+
+                ComputeZoomPhysicalRect(_zoom, preserveCenter: false, screenAnchorPx: _dragAnchorPx, direction: _dragDirection,
+                    out int dX, out int dY, out int dImgW, out int dImgH, out int dPad, out double dScale, out _);
+                if (!PinZoomProxy.CanRenderSize(dImgW + dPad * 2, dImgH + dPad * 2) ||
+                    !_zoomProxy.RenderFrame(hwnd, Topmost, dX, dY, dImgW, dImgH, dPad, _showShadow, _pinOpacity, dScale, $"{Math.Round(_zoom * 100):0}%", GetCurrentRimArgb()))
+                {
+                    CancelZoomSessionImmediate();
+                    PositionZoomWindow(_zoom, false, _dragAnchorPx, _dragDirection);
+                    UpdateZoomVisuals();
+                    ShowMicroHud($"{Math.Round(_zoom * 100):0}%");
+                }
+                return;
+            }
+
+            if (!_isWheelZooming) return;
+
+            double dtMs = Math.Max(1.0, Math.Min(40.0, _zoomFrameClock.Elapsed.TotalMilliseconds));
+            _zoomFrameClock.Restart();
+
+            // Log-space exponential spring-damper: C1-smooth velocity continuity across rapid wheel spins & refresh rates (60/120/144/240Hz)
+            double k = 1.0 - Math.Exp(-dtMs / WheelZoomTauMs);
+            double logCur = Math.Log(Math.Max(MinZoom, _zoom));
+            double logTgt = Math.Log(Math.Max(MinZoom, _wheelTargetZoom));
+            double nextZoom = Math.Exp(logCur + (logTgt - logCur) * k);
+
+            bool settled = Math.Abs(nextZoom - _wheelTargetZoom) / Math.Max(0.01, _wheelTargetZoom) < 0.0012;
+            _zoom = settled ? _wheelTargetZoom : nextZoom;
+
+            ComputeZoomPhysicalRect(_zoom, preserveCenter: true, screenAnchorPx: _wheelCenterPx, direction: default,
+                out int winX, out int winY, out int imgW, out int imgH, out int padPx, out double scaleX, out _);
+            string hud = $"{Math.Round(_wheelTargetZoom * 100):0}%";
+
+            if (!PinZoomProxy.CanRenderSize(imgW + padPx * 2, imgH + padPx * 2) ||
+                !_zoomProxy.RenderFrame(hwnd, Topmost, winX, winY, imgW, imgH, padPx, _showShadow, _pinOpacity, scaleX, hud, GetCurrentRimArgb()))
+            {
+                _zoom = _wheelTargetZoom;
+                CancelZoomSessionImmediate();
+                ApplyZoomLayout(preserveCenter: true, screenAnchor: _wheelCenterPx);
+                ShowMicroHud(hud);
+                return;
+            }
+
+            if (settled)
+            {
+                BeginZoomHandoff(preserveCenter: true, screenAnchorPx: _wheelCenterPx, direction: default);
+            }
+        }
+
+        private void BeginZoomHandoff(bool preserveCenter, System.Windows.Point? screenAnchorPx, Vector direction)
+        {
+            _isWheelZooming = false;
+            _isBorderDragging = false;
+            CompositionTarget.Rendering -= OnZoomRenderTick;
+            _zoomFrameClock.Reset();
+
+            ComputeZoomPhysicalRect(_zoom, preserveCenter, screenAnchorPx, direction,
+                out _, out _, out int imgW, out int imgH, out _, out _, out _);
+
+            // Make OuterGrid + final visuals ready BEFORE SetWindowPos so WPF's resize-paint pass commits
+            // the full image in one shot underneath the still-visible atomic proxy (eliminates blank flash!)
+            OuterGrid.Visibility = Visibility.Visible;
+            UpdateZoomVisuals();
+            ShowMicroHud($"{Math.Round(_zoom * 100):0}%", immediate: true);
+            PositionZoomWindow(_zoom, preserveCenter, screenAnchorPx, direction);
+            RepositionToolbar();
+
+            // Wait for real wall-clock VSync frames + MIL layered-surface commit time scaled by pixel area
+            // (ignores 0ms WPF catch-up burst ticks after SetWindowPos so proxy NEVER hides before DWM presents WPF!)
+            _zoomHandoffPending = true;
+            _zoomHandoffRealFrames = 0;
+            _zoomHandoffLastTickMs = -100.0;
+            _zoomHandoffLastRt = TimeSpan.MinValue;
+            long pixels = (long)imgW * imgH;
+            _zoomHandoffMinMs = Math.Min(120.0, 56.0 + pixels / 55000.0);
+            _zoomHandoffClock.Restart();
+            CompositionTarget.Rendering += OnZoomHandoffFrame;
+        }
+
+        private void OnZoomHandoffFrame(object sender, EventArgs e)
+        {
+            if (!_zoomHandoffPending)
+            {
+                CompositionTarget.Rendering -= OnZoomHandoffFrame;
+                return;
+            }
+
+            double elapsedMs = _zoomHandoffClock.Elapsed.TotalMilliseconds;
+            TimeSpan rt = (e as RenderingEventArgs)?.RenderingTime ?? TimeSpan.Zero;
+            if (rt != _zoomHandoffLastRt && (elapsedMs - _zoomHandoffLastTickMs) >= 6.0)
+            {
+                _zoomHandoffLastRt = rt;
+                _zoomHandoffLastTickMs = elapsedMs;
+                _zoomHandoffRealFrames++;
+            }
+
+            if (_zoomHandoffRealFrames < 3 || elapsedMs < _zoomHandoffMinMs)
+            {
+                return;
+            }
+
+            CancelZoomHandoffOnly();
+            _zoomProxy.Hide();
+            ScheduleZoomMemoryTrim();
+        }
+
+        private void CancelZoomHandoffOnly()
+        {
+            if (!_zoomHandoffPending) return;
+            _zoomHandoffPending = false;
+            _zoomHandoffClock.Reset();
+            CompositionTarget.Rendering -= OnZoomHandoffFrame;
+        }
+
+        private void ScheduleZoomMemoryTrim()
+        {
+            if (_zoomTrimTimer == null)
+            {
+                _zoomTrimTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
+                _zoomTrimTimer.Tick += (_, _) =>
+                {
+                    _zoomTrimTimer.Stop();
+                    if (!_isWheelZooming && !_isBorderDragging && !_zoomHandoffPending)
+                    {
+                        _zoomProxy.TrimMemory();
+                    }
+                };
+            }
+            _zoomTrimTimer.Stop();
+            _zoomTrimTimer.Start();
+        }
+
+        private void CancelZoomSessionImmediate()
+        {
+            bool wasActive = _isWheelZooming || _isBorderDragging;
+            bool wasWheel = _isWheelZooming;
+            bool wasDrag = _isBorderDragging;
+            _isWheelZooming = false;
+            _isBorderDragging = false;
+            _dragZoomDirty = false;
+            CompositionTarget.Rendering -= OnZoomRenderTick;
+            _zoomFrameClock.Reset();
+            CancelZoomHandoffOnly();
+
+            if (wasActive && IsLoaded)
+            {
+                if (wasWheel)
+                {
+                    PositionZoomWindow(_zoom, preserveCenter: true, screenAnchor: _wheelCenterPx);
+                }
+                else if (wasDrag)
+                {
+                    PositionZoomWindow(_zoom, preserveCenter: false, screenAnchor: _dragAnchorPx, direction: _dragDirection);
+                }
+                OuterGrid.Visibility = Visibility.Visible;
+                UpdateZoomVisuals();
+                RepositionToolbar();
+            }
+            else if (OuterGrid.Visibility != Visibility.Visible)
+            {
+                OuterGrid.Visibility = Visibility.Visible;
+            }
+
+            _zoomProxy.Hide();
+            if (wasActive)
+            {
+                ScheduleZoomMemoryTrim();
+            }
+        }
+
+        private void SetZoom(double newZoom, System.Windows.Point? dragAnchor = null)
+        {
+            CancelZoomSessionImmediate();
             double clamped = Math.Max(MinZoom, Math.Min(MaxZoom, newZoom));
-            if (Math.Abs(clamped - _zoom) < 0.001) return;
+            if (clamped == _zoom) return;
             _zoom = clamped;
-            ApplyZoomLayout(preserveCenter: true);
+            ApplyZoomLayout(preserveCenter: true, screenAnchor: dragAnchor, direction: _dragDirection);
             ShowMicroHud($"{Math.Round(_zoom * 100):0}%");
         }
 
@@ -848,6 +1305,11 @@ namespace Greenshot.Pin
 
         private void OnPinPreviewKeyDown(object sender, KeyEventArgs e)
         {
+            if (ResizeHandles.IsMouseCaptureWithin && e.Key != Key.Escape)
+            {
+                e.Handled = true;
+                return;
+            }
             if (_isAnnotating && AnnotationHost.IsEditingText)
             {
                 return;

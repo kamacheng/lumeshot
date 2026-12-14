@@ -6,6 +6,8 @@ using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using Dapplo.Ini;
+using Dapplo.Windows.User32;
+using Dapplo.Windows.User32.Enums;
 using Greenshot.Base.Core;
 using Greenshot.Base.Threading;
 using log4net;
@@ -69,6 +71,14 @@ namespace Greenshot.Shell
             {
                 int exStyle = GetWindowLong(hwnd, GwlExStyle);
                 SetWindowLong(hwnd, GwlExStyle, exStyle | WsExTransparent | WsExToolWindow | WsExNoActivate);
+                try
+                {
+                    User32Api.SetWindowDisplayAffinity(hwnd, WindowDisplayAffinity.ExcludeFromCapture);
+                }
+                catch
+                {
+                    // Older Windows builds without WDA_EXCLUDEFROMCAPTURE
+                }
                 PositionOnActiveMonitor(hwnd);
             }
         }

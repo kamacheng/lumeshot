@@ -35,6 +35,7 @@ namespace Greenshot.Recipes.Triggers
     public class HotkeyTrigger : TriggerBase
     {
         private static readonly ILog Log = LogManager.GetLogger(typeof(HotkeyTrigger));
+        private static readonly System.Diagnostics.Stopwatch QuickSaveCooldown = new System.Diagnostics.Stopwatch();
 
         private int _registrationId = -1;
         public string HotkeyString { get; set; }
@@ -98,6 +99,19 @@ namespace Greenshot.Recipes.Triggers
                         }
                         PinManager.PinFromClipboard();
                         return;
+                    }
+                    // Avoid capturing LumeShot's own dimmed capture overlay or OS key-repeat floods on F12 quick-save
+                    if (string.Equals(TargetRecipeId, RecipeManager.RecipeIdQuickSaveFullScreen, System.StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (CaptureWindow.IsAnyOpen)
+                        {
+                            return;
+                        }
+                        if (QuickSaveCooldown.IsRunning && QuickSaveCooldown.ElapsedMilliseconds < 180)
+                        {
+                            return;
+                        }
+                        QuickSaveCooldown.Restart();
                     }
                     OnTriggered();
                 }).FireAndLog($"Hotkey trigger {Name}", Log);

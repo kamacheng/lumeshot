@@ -58,6 +58,10 @@ namespace Greenshot.Base.Core
         [DefaultValue("Alt + F1")]
         string FullscreenHotkey { get; set; }
 
+        [Description("Hotkey for instant full-screen capture and auto-save (Steam-style F12)")]
+        [DefaultValue("F12")]
+        string QuickSaveFullscreenHotkey { get; set; }
+
         [Description("Hotkey for starting the last region capture")]
         [DefaultValue("")]
         string LastregionHotkey { get; set; }

@@ -48,7 +48,7 @@ namespace Greenshot.Settings.Views
         private bool _acrylicActive;
         private CompositionGlassBackdrop _compositionBackdrop;
 
-        // Active hotkey recording target ("Region", "Fullscreen", "Pin") or null
+        // Active hotkey recording target ("Region", "Fullscreen", "QuickSaveFullscreen", "Pin") or null
         private string _recordingSlot;
         private bool _checkingUpdate;
         private string _pendingUpdateUrl;
@@ -471,6 +471,7 @@ namespace Greenshot.Settings.Views
             bool anyConflict = false;
             anyConflict |= SetKeycapText(HotkeyRegionBtn, _conf.RegionHotkey, "Region", RecipeManager.RecipeIdRegion);
             anyConflict |= SetKeycapText(HotkeyFullscreenBtn, _conf.FullscreenHotkey, "Fullscreen", RecipeManager.RecipeIdFullScreen);
+            anyConflict |= SetKeycapText(HotkeyQuickSaveFullscreenBtn, _conf.QuickSaveFullscreenHotkey, "QuickSaveFullscreen", RecipeManager.RecipeIdQuickSaveFullScreen);
             anyConflict |= SetKeycapText(HotkeyPinBtn, _conf.ClipboardHotkey, "Pin", RecipeManager.RecipeIdClipboard);
 
             if (_recordingSlot == null)
@@ -636,6 +637,7 @@ namespace Greenshot.Settings.Views
             {
                 case "Region": _conf.RegionHotkey = hotkeyValue; break;
                 case "Fullscreen": _conf.FullscreenHotkey = hotkeyValue; break;
+                case "QuickSaveFullscreen": _conf.QuickSaveFullscreenHotkey = hotkeyValue; break;
                 case "Pin": _conf.ClipboardHotkey = hotkeyValue; break;
             }
 
@@ -651,6 +653,7 @@ namespace Greenshot.Settings.Views
             _conf.RegionHotkey = "F1";
             _conf.WindowHotkey = string.Empty;
             _conf.FullscreenHotkey = "Alt + F1";
+            _conf.QuickSaveFullscreenHotkey = "F12";
             _conf.LastregionHotkey = string.Empty;
             _conf.ClipboardHotkey = "F3";
             SaveIniQuietly();

@@ -109,6 +109,7 @@ Theme=Dark
 FrostStrength=35
 RegionHotkey=F1
 FullscreenHotkey=Alt + F1
+QuickSaveFullscreenHotkey=F12
 ClipboardHotkey=F3
 "@
 $utf8NoBom = New-Object System.Text.UTF8Encoding($false)

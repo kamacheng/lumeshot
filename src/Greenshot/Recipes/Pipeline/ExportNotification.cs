@@ -120,7 +120,14 @@ namespace Greenshot.Recipes.Pipeline
             return shown;
         }
 
-        private static string GetMessage(ExportOutcome export) => ExportResultHandler.GetMessage(export.Result, export.Target);
+        private static string GetMessage(ExportOutcome export)
+        {
+            if (export?.Result?.IsSucceeded == true && !string.IsNullOrEmpty(export.Result.FilePath))
+            {
+                return $"已保存截图 · {System.IO.Path.GetFileName(export.Result.FilePath)}";
+            }
+            return ExportResultHandler.GetMessage(export.Result, export.Target);
+        }
 
         internal static NotificationKind GetKind(IEnumerable<ExportOutcome> shown) =>
             shown.Any(e => e.Result.Status == ExportStatus.Failed) ? NotificationKind.Error : NotificationKind.Info;

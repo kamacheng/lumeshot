@@ -187,15 +187,27 @@ namespace Greenshot.Destinations
             }
 
             bool copyPath = _options?.CopyPathToClipboard ?? CoreConfig.OutputFileCopyPathToClipboard;
+            string basePath = fullPath;
             if (ifExists == FileExistsAction.AddNumber)
             {
-                fullPath = NumberedFileNames.FirstFree(fullPath);
+                fullPath = NumberedFileNames.FirstFree(basePath);
             }
             try
             {
                 // A file on this computer gets every detail of ExportMetadata, also the private ones
                 outputSettings.IncludePrivateMetadata = true;
-                fullPath = await ExportFiles.SaveAsync(request.Source, fullPath, overwrite, outputSettings, cancellationToken).ConfigureAwait(false);
+                for (int attempt = 0; ; attempt++)
+                {
+                    try
+                    {
+                        fullPath = await ExportFiles.SaveAsync(request.Source, fullPath, overwrite, outputSettings, cancellationToken).ConfigureAwait(false);
+                        break;
+                    }
+                    catch (FileAlreadyExistsException) when (ifExists == FileExistsAction.AddNumber && attempt < 16)
+                    {
+                        fullPath = NumberedFileNames.FirstFree(basePath);
+                    }
+                }
                 generated?.Commit();
             }
             catch (FileAlreadyExistsException ex)

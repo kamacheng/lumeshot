@@ -16,7 +16,7 @@
         RenderOptions.EdgeMode="Unspecified"
         TextOptions.TextFormattingMode="Display"
         TextOptions.TextRenderingMode="Grayscale">
-    <Grid Margin="10">
+    <Grid x:Name="PinSurface" Margin="10">
         <!-- Always-on alpha=2 hit floor OUTSIDE animated visual layer so Win32 hit-testing never drops at t=0ms or 10% opacity -->
         <Border Background="#02000000" />
 
@@ -96,6 +96,42 @@
                            Foreground="#F4FFFFFF" />
             </Border>
         </Grid>
+        </Grid>
+        <!-- Straddle the visible rim so even thin images can be grabbed from the shadow margin. -->
+        <Grid x:Name="ResizeHandles" Margin="-4"
+              Thumb.DragStarted="OnBorderDragStarted"
+              Thumb.DragDelta="OnBorderDragDelta"
+              Thumb.DragCompleted="OnBorderDragCompleted">
+            <Grid.Resources>
+                <Style TargetType="Thumb">
+                    <Setter Property="Focusable" Value="False" />
+                    <Setter Property="Template">
+                        <Setter.Value>
+                            <ControlTemplate TargetType="Thumb">
+                                <Border Background="#01000000" />
+                            </ControlTemplate>
+                        </Setter.Value>
+                    </Setter>
+                </Style>
+            </Grid.Resources>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" MaxWidth="9" />
+                <ColumnDefinition Width="2*" />
+                <ColumnDefinition Width="*" MaxWidth="9" />
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="*" MaxHeight="9" />
+                <RowDefinition Height="2*" />
+                <RowDefinition Height="*" MaxHeight="9" />
+            </Grid.RowDefinitions>
+            <Thumb Grid.Row="0" Grid.Column="0" Cursor="SizeNWSE" />
+            <Thumb Grid.Row="0" Grid.Column="1" Cursor="SizeNS" />
+            <Thumb Grid.Row="0" Grid.Column="2" Cursor="SizeNESW" />
+            <Thumb Grid.Row="1" Grid.Column="0" Cursor="SizeWE" />
+            <Thumb Grid.Row="1" Grid.Column="2" Cursor="SizeWE" />
+            <Thumb Grid.Row="2" Grid.Column="0" Cursor="SizeNESW" />
+            <Thumb Grid.Row="2" Grid.Column="1" Cursor="SizeNS" />
+            <Thumb Grid.Row="2" Grid.Column="2" Cursor="SizeNWSE" />
         </Grid>
     </Grid>
 </Window>
