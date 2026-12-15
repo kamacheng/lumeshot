@@ -87,9 +87,6 @@
                     <RowDefinition Height="42"/>
                     <RowDefinition Height="*"/>
                 </Grid.RowDefinitions>
-                <Path Width="20" Height="20" HorizontalAlignment="Left" Margin="16,8,0,0"
-                      Data="M10.5,2 L18,9.5 M11.5,3 L7.5,7 L3.5,7.5 L12.5,16.5 L13,12.5 L17,8.5 M8,12 L2.5,17.5" Stroke="#E93618" SnapsToDevicePixels="False"
-                      StrokeThickness="1.65" Stretch="None"/>
                 <Rectangle x:Name="ClickThroughRim"
                            Grid.RowSpan="2"
                            Stroke="#C6DE381D"

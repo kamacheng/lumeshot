@@ -11,7 +11,8 @@ $Root = Split-Path -Parent $PSScriptRoot
 $SlnPath = Join-Path $Root 'src\LumeShot.sln'
 $BinOut = Join-Path $Root 'src\Greenshot\bin\Release-Light\net480'
 $IconIco = Join-Path $Root 'assets\icon.ico'
-$IconPng = Join-Path $Root 'assets\icon.png'
+$SetupWindowCs = Join-Path $Root 'build\SetupWindow.cs'
+$SetupView = Join-Path $Root 'build\SetupWindow.xaml'
 $LauncherCs = Join-Path $Root 'build\launcher.cs'
 $UpdateCs = Join-Path $Root 'build\ApplyUpdate.cs'
 $PackageCs = Join-Path $Root 'build\PackageFiles.cs'
@@ -20,9 +21,6 @@ $SetupManifest = Join-Path $Root 'build\setup.manifest'
 $DistDir = Join-Path $Root 'dist'
 if (-not (Test-Path $IconIco)) {
     throw "Missing icon file: $IconIco"
-}
-if (-not $PortableOnly -and -not (Test-Path -LiteralPath $IconPng)) {
-    throw "Missing installer icon: $IconPng. Run scripts\build-icon.ps1."
 }
 if (-not (Test-Path $LauncherCs)) {
     throw "Missing launcher source: $LauncherCs"
@@ -172,12 +170,12 @@ if ($PortableOnly) {
     return
 }
 
-# 6. Build Native Windows 11 Frosted Acrylic Setup & Uninstaller (64-bit WPF stub + appended ZIP payload)
+# 6. Build Windows 11 Setup & Uninstaller (64-bit WPF stub + appended ZIP payload)
 $StubOut = Join-Path $DistDir 'LumeShotSetupStub.exe'
-Write-Host "-> Compiling Win11 Acrylic Setup & Uninstaller: $SetupPath"
+Write-Host "-> Compiling LumeShot Setup & Uninstaller: $SetupPath"
 & $CscExe /nologo /target:winexe /platform:x64 /optimize+ `
     "/win32icon:$IconIco" `
-    "/resource:$IconPng,LumeShot.Icon.png" `
+    "/resource:$SetupView,LumeShot.SetupWindow.xaml" `
     "/win32manifest:$SetupManifest" `
     "/lib:$WpfDir" `
     /r:PresentationCore.dll `
@@ -187,11 +185,11 @@ Write-Host "-> Compiling Win11 Acrylic Setup & Uninstaller: $SetupPath"
     /r:System.IO.Compression.dll `
     /r:System.IO.Compression.FileSystem.dll `
     /r:System.Windows.Forms.dll `
-    "/out:$StubOut" /codepage:65001 $SetupCs $PackageCs $VerInfoCs
+    "/out:$StubOut" /codepage:65001 $SetupCs $SetupWindowCs $PackageCs $VerInfoCs
 
 Remove-Item -Path $VerInfoCs -Force -ErrorAction SilentlyContinue
 if ($LASTEXITCODE -ne 0 -or -not (Test-Path $StubOut)) {
-    throw "Failed to compile Acrylic Setup stub (exit $LASTEXITCODE)"
+    throw "Failed to compile Setup stub (exit $LASTEXITCODE)"
 }
 
 # Assemble final self-extracting setup: [Stub][ZIP][Int64 payloadOffset][ASCII "LSSETUP1"]
