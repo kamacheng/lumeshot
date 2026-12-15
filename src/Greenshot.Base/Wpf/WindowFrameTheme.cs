@@ -197,6 +197,15 @@ namespace Greenshot.Base.Wpf
             }
         }
 
+        /// <summary>Keep a custom rectangular frame intact on Windows 11.</summary>
+        public static void SetSquareCorners(Window window)
+        {
+            if (!HasRoundedCorners || window == null || !window.CheckAccess()) return;
+            var handle = new WindowInteropHelper(window).Handle;
+            if (handle != IntPtr.Zero)
+                DwmApi.SetWindowCornerPreference(handle, DwmWindowCornerPreference.DoNotRound);
+        }
+
         /// <summary>
         /// Ask Windows 11 to round the corners of a window without a title bar (with a title bar Windows does it anyway).
         /// Doesn't work for windows with AllowsTransparency (layered windows), they draw their own corners.

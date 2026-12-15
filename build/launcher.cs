@@ -15,13 +15,15 @@ internal static class Launcher
     private static extern IntPtr GetCommandLineW();
 
     [STAThread]
-    private static int Main()
+    private static int Main(string[] args)
     {
+        if (ApplyUpdate.IsWorker()) return ApplyUpdate.Run(args);
         string baseDir = AppDomain.CurrentDomain.BaseDirectory;
         string targetExe = Path.Combine(baseDir, "app", "LumeShot.exe");
         if (!File.Exists(targetExe)) return 1;
 
-        string rawArgs = ExtractRawArgs(Marshal.PtrToStringUni(GetCommandLineW()) ?? string.Empty);
+        string rawArgs = ApplyUpdate.Finish(baseDir, args) ? string.Empty :
+            ExtractRawArgs(Marshal.PtrToStringUni(GetCommandLineW()) ?? string.Empty);
         var psi = new ProcessStartInfo
         {
             FileName = targetExe,

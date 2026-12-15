@@ -15,7 +15,7 @@ using log4net;
 namespace Greenshot.Shell
 {
     /// <summary>
-    /// Plain Frame pure-text boxless Cinema OSD: click-through, non-activating topmost notification at the top-left of the active monitor.
+    /// Click-through confirmation at the lower right of the active work area.
     /// </summary>
     public partial class CinemaOsdWindow : Window
     {
@@ -84,7 +84,7 @@ namespace Greenshot.Shell
         }
 
         /// <summary>
-        /// Displays an always-on smoked-obsidian micro-pill OSD at the top-left of the active monitor. Safe to call from any thread.
+        /// Show a transient notification without taking focus. Safe to call from any thread.
         /// </summary>
         public static void ShowMessage(string message, int durationMs = 1600, bool isError = false, bool force = false)
         {
@@ -173,12 +173,8 @@ namespace Greenshot.Shell
         private void ApplyContent(string text, bool isError)
         {
             PrimaryText.Text = text;
-            PrimaryText.Foreground = isError
-                ? new SolidColorBrush(Color.FromArgb(0xFA, 0xFF, 0xB8, 0xB2))
-                : new SolidColorBrush(Color.FromArgb(0xF5, 0xFF, 0xFF, 0xFF));
-            StatusDot.Fill = isError
-                ? new SolidColorBrush(Color.FromArgb(0xF0, 0xFF, 0x6B, 0x63))
-                : new SolidColorBrush(Color.FromArgb(0xD8, 0xFF, 0xFF, 0xFF));
+            ErrorEdge.Visibility = isError ? Visibility.Visible : Visibility.Hidden;
+            StatusIcon.Data = (Geometry)Resources[isError ? "ErrorMark" : "SuccessMark"];
         }
 
         private void UpdateAndRestart(string text, int durationMs, bool isError)
@@ -193,12 +189,6 @@ namespace Greenshot.Shell
 
             RootPanel.BeginAnimation(OpacityProperty, null);
             RootPanel.Opacity = 1.0;
-            RootScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
-            RootScale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
-            RootSlide.BeginAnimation(TranslateTransform.YProperty, null);
-            RootScale.ScaleX = 1.0;
-            RootScale.ScaleY = 1.0;
-            RootSlide.Y = 0.0;
 
             _holdTimer.Interval = TimeSpan.FromMilliseconds(Math.Max(500, durationMs));
             _holdTimer.Start();
@@ -206,17 +196,7 @@ namespace Greenshot.Shell
 
         private void AnimateIn(int durationMs)
         {
-            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-            var dur = TimeSpan.FromMilliseconds(160);
-            var fadeIn = new DoubleAnimation(0.0, 1.0, dur) { EasingFunction = ease };
-            var scaleIn = new DoubleAnimation(0.97, 1.0, dur) { EasingFunction = ease };
-            var slideIn = new DoubleAnimation(-4.0, 0.0, dur) { EasingFunction = ease };
-
-            RootPanel.BeginAnimation(OpacityProperty, fadeIn);
-            RootScale.BeginAnimation(ScaleTransform.ScaleXProperty, scaleIn);
-            RootScale.BeginAnimation(ScaleTransform.ScaleYProperty, scaleIn);
-            RootSlide.BeginAnimation(TranslateTransform.YProperty, slideIn);
-
+            Styles.PorcelainMotion.Reveal(RootPanel, 90);
             _holdTimer.Interval = TimeSpan.FromMilliseconds(Math.Max(500, durationMs));
             _holdTimer.Start();
         }
@@ -230,7 +210,12 @@ namespace Greenshot.Shell
             }
 
             _isClosing = true;
-            var fadeOut = new DoubleAnimation(RootPanel.Opacity, 0.0, TimeSpan.FromMilliseconds(190))
+            if (!SystemParameters.ClientAreaAnimation)
+            {
+                Close();
+                return;
+            }
+            var fadeOut = new DoubleAnimation(RootPanel.Opacity, 0.0, TimeSpan.FromMilliseconds(115))
             {
                 EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut }
             };
@@ -241,7 +226,7 @@ namespace Greenshot.Shell
             RootPanel.BeginAnimation(OpacityProperty, fadeOut);
         }
 
-        private static void PositionOnActiveMonitor(IntPtr hwnd)
+        private void PositionOnActiveMonitor(IntPtr hwnd)
         {
             try
             {
@@ -256,8 +241,11 @@ namespace Greenshot.Shell
                     scale = dpiX / 96.0;
                 }
 
-                int x = area.Left + (int)Math.Round(10.0 * scale);
-                int y = area.Top + (int)Math.Round(10.0 * scale);
+                PrimaryText.MaxWidth = Math.Max(80, Math.Min(380, area.Width / scale - 104));
+                RootPanel.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                var size = RootPanel.DesiredSize;
+                int x = area.Right - (int)Math.Round((size.Width - RootPanel.Margin.Right + 24) * scale);
+                int y = area.Bottom - (int)Math.Round((size.Height - RootPanel.Margin.Bottom + 20) * scale);
                 SetWindowPos(hwnd, HwndTopMost, x, y, 0, 0, SwpNoSize | SwpNoActivate);
             }
             catch (Exception ex)

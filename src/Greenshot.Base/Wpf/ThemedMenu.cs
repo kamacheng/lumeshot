@@ -74,12 +74,12 @@ namespace Greenshot.Base.Wpf
             var menu = new ContextMenu();
             var themeManager = ThemeManager.Instance;
             ApplyPalette(menu, followTaskbar ? themeManager.TaskbarPalette : themeManager.CurrentPalette);
-            menu.Style = (Style)Styles["GreenshotContextMenuStyle"];
+            menu.Style = (Style)Styles[followTaskbar ? "TrayMenuStyle" : "GreenshotContextMenuStyle"];
             return menu;
         }
 
         /// <summary>
-        /// Plain Frame monochrome frosted-glass brushes for context menus (top-lit optical specular border, zero color bleed).
+        /// Shared porcelain palette for context menus, respecting system high contrast.
         /// </summary>
         private static void ApplyPalette(ContextMenu menu, ThemePalette palette)
         {
@@ -94,56 +94,18 @@ namespace Greenshot.Base.Wpf
                 menu.Resources["GreenshotMenu.Muted"] = palette.MutedBrush;
                 menu.Resources["GreenshotMenu.Hover"] = palette.ButtonHoverBrush;
                 menu.Resources["GreenshotMenu.HoverForeground"] = palette.HighlightForegroundBrush;
-                menu.Resources["GreenshotMenu.CornerRadius"] = new CornerRadius(0);
-                menu.Resources["GreenshotMenu.ItemCornerRadius"] = new CornerRadius(0);
                 return;
             }
 
-            bool dark = palette.IsDark;
-            var background = new SolidColorBrush(dark ? Color.FromArgb(0xEA, 0x14, 0x14, 0x18) : Color.FromArgb(0xF0, 0xF8, 0xF8, 0xFA));
-            background.Freeze();
-
-            var specularBorder = new LinearGradientBrush
-            {
-                StartPoint = new Point(0, 0),
-                EndPoint = new Point(0, 1)
-            };
-            if (dark)
-            {
-                specularBorder.GradientStops.Add(new GradientStop(Color.FromArgb(0x4C, 0xFF, 0xFF, 0xFF), 0.0));
-                specularBorder.GradientStops.Add(new GradientStop(Color.FromArgb(0x28, 0xFF, 0xFF, 0xFF), 0.38));
-                specularBorder.GradientStops.Add(new GradientStop(Color.FromArgb(0x16, 0xFF, 0xFF, 0xFF), 1.0));
-            }
-            else
-            {
-                specularBorder.GradientStops.Add(new GradientStop(Color.FromArgb(0x2E, 0x00, 0x00, 0x00), 0.0));
-                specularBorder.GradientStops.Add(new GradientStop(Color.FromArgb(0x18, 0x00, 0x00, 0x00), 0.42));
-                specularBorder.GradientStops.Add(new GradientStop(Color.FromArgb(0x10, 0x00, 0x00, 0x00), 1.0));
-            }
-            specularBorder.Freeze();
-
-            var foreground = new SolidColorBrush(dark ? Color.FromArgb(0xF2, 0xFF, 0xFF, 0xFF) : Color.FromArgb(0xEC, 0x11, 0x11, 0x14));
-            foreground.Freeze();
-            var muted = new SolidColorBrush(dark ? Color.FromArgb(0x88, 0xFF, 0xFF, 0xFF) : Color.FromArgb(0x78, 0x18, 0x18, 0x1C));
-            muted.Freeze();
-            var hover = new SolidColorBrush(dark ? Color.FromArgb(0x20, 0xFF, 0xFF, 0xFF) : Color.FromArgb(0x12, 0x00, 0x00, 0x00));
-            hover.Freeze();
-            var checkBg = new SolidColorBrush(dark ? Color.FromArgb(0x28, 0xFF, 0xFF, 0xFF) : Color.FromArgb(0x16, 0x00, 0x00, 0x00));
-            checkBg.Freeze();
-            var separator = new SolidColorBrush(dark ? Color.FromArgb(0x1A, 0xFF, 0xFF, 0xFF) : Color.FromArgb(0x14, 0x00, 0x00, 0x00));
-            separator.Freeze();
-
-            menu.Resources["GreenshotMenu.Foreground"] = foreground;
-            menu.Resources["GreenshotMenu.Background"] = background;
-            menu.Resources["GreenshotMenu.Border"] = specularBorder;
-            menu.Resources["GreenshotMenu.Separator"] = separator;
-            menu.Resources["GreenshotMenu.CheckBackground"] = checkBg;
-            menu.Resources["GreenshotMenu.Accent"] = foreground;
-            menu.Resources["GreenshotMenu.Muted"] = muted;
-            menu.Resources["GreenshotMenu.Hover"] = hover;
-            menu.Resources["GreenshotMenu.HoverForeground"] = foreground;
-            menu.Resources["GreenshotMenu.CornerRadius"] = new CornerRadius(0);
-            menu.Resources["GreenshotMenu.ItemCornerRadius"] = new CornerRadius(0);
+            menu.Resources["GreenshotMenu.Foreground"] = PorcelainPalette.Ink;
+            menu.Resources["GreenshotMenu.Background"] = PorcelainPalette.Surface;
+            menu.Resources["GreenshotMenu.Border"] = PorcelainPalette.Border;
+            menu.Resources["GreenshotMenu.Separator"] = PorcelainPalette.Divider;
+            menu.Resources["GreenshotMenu.CheckBackground"] = PorcelainPalette.Wash;
+            menu.Resources["GreenshotMenu.Accent"] = PorcelainPalette.Accent;
+            menu.Resources["GreenshotMenu.Muted"] = PorcelainPalette.MutedInk;
+            menu.Resources["GreenshotMenu.Hover"] = PorcelainPalette.Wash;
+            menu.Resources["GreenshotMenu.HoverForeground"] = PorcelainPalette.Accent;
         }
 
         /// <summary>
@@ -210,24 +172,15 @@ namespace Greenshot.Base.Wpf
         }
 
         /// <summary>
-        /// Creates a crisp monochrome 16x16 vector icon bound to the menu's foreground brush.
+        /// Named menu glyphs share immutable XAML geometry. Raw paths are also accepted for extensions.
         /// </summary>
         public static FrameworkElement CreateVectorGlyph(string pathData)
         {
-            var path = new System.Windows.Shapes.Path
+            return new System.Windows.Shapes.Path
             {
-                Data = Geometry.Parse(pathData),
-                StrokeThickness = 1.35,
-                StrokeStartLineCap = PenLineCap.Round,
-                StrokeEndLineCap = PenLineCap.Round,
-                StrokeLineJoin = PenLineJoin.Round,
-                Width = 16,
-                Height = 16,
-                Stretch = Stretch.None,
-                SnapsToDevicePixels = false
+                Data = Styles[pathData] as Geometry ?? Geometry.Parse(pathData),
+                Style = (Style)Styles["MenuGlyph"]
             };
-            path.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty, "GreenshotMenu.Foreground");
-            return path;
         }
 
         /// <summary>

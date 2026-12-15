@@ -16,50 +16,24 @@
         RenderOptions.EdgeMode="Unspecified"
         TextOptions.TextFormattingMode="Display"
         TextOptions.TextRenderingMode="Grayscale">
-    <!-- Smoked-obsidian monochrome micro-pill OSD: dedicated sibling drop shadow keeps text 100% vector-sharp & legible over bright white or dark scenes -->
-    <Grid x:Name="RootPanel" Margin="14,10,18,16" Opacity="0" RenderTransformOrigin="0.0,0.5">
-        <Grid.RenderTransform>
-            <TransformGroup>
-                <ScaleTransform x:Name="RootScale" ScaleX="0.97" ScaleY="0.97"/>
-                <TranslateTransform x:Name="RootSlide" X="0" Y="-4"/>
-            </TransformGroup>
-        </Grid.RenderTransform>
-
-        <!-- Dedicated sibling shadow layer (NEVER wraps text so glyphs stay crisp!) -->
-        <Border Background="#A0000000" CornerRadius="0" IsHitTestVisible="False">
-            <Border.Effect>
-                <DropShadowEffect Color="#000000" BlurRadius="16" ShadowDepth="3" Direction="270" Opacity="0.38"/>
-            </Border.Effect>
-        </Border>
-
-        <!-- Smoked-obsidian translucent glass bar with optical top-lit 1px specular border (0px sharp geometry) -->
-        <Border x:Name="PillFrame"
-                CornerRadius="0"
-                Padding="12,7,14,7"
-                BorderThickness="1"
-                Background="#EA121318">
-            <Border.BorderBrush>
-                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                    <GradientStop Color="#4CFFFFFF" Offset="0.0"/>
-                    <GradientStop Color="#22FFFFFF" Offset="0.38"/>
-                    <GradientStop Color="#14FFFFFF" Offset="1.0"/>
-                </LinearGradientBrush>
-            </Border.BorderBrush>
-            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                <Rectangle x:Name="StatusDot"
-                           Width="4.5"
-                           Height="4.5"
-                           Margin="0,0,8,0"
-                           VerticalAlignment="Center"
-                           Fill="#D8FFFFFF"/>
-                <TextBlock x:Name="PrimaryText"
-                           FontFamily="Segoe UI Variable Text, Microsoft YaHei UI, Segoe UI"
-                           FontSize="12.5"
-                           FontWeight="Medium"
-                           Typography.NumeralAlignment="Tabular"
-                           Foreground="#F5FFFFFF"
-                           VerticalAlignment="Center"/>
+    <Window.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="/LumeShot;component/Styles/Porcelain.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
+            <Geometry x:Key="SuccessMark">M2.5,10 L8,15.5 L17.5,5</Geometry>
+            <Geometry x:Key="ErrorMark">M10,3 V12 M10,15 V17</Geometry>
+        </ResourceDictionary>
+    </Window.Resources>
+    <Grid x:Name="RootPanel" Margin="16,12,16,20">
+        <ContentControl Style="{StaticResource PorcelainPanel}" Padding="13,10,16,10">
+            <StackPanel Orientation="Horizontal">
+                <Path x:Name="StatusIcon" Width="20" Height="20" Margin="0,0,8,0" VerticalAlignment="Center"
+                      Stroke="{StaticResource Vermilion}" StrokeThickness="2" SnapsToDevicePixels="False"/>
+                <TextBlock x:Name="PrimaryText" FontSize="14" MaxWidth="380" TextWrapping="Wrap"
+                           VerticalAlignment="Center" Foreground="{StaticResource Ink}" AutomationProperties.LiveSetting="Polite"/>
             </StackPanel>
-        </Border>
+        </ContentControl>
+        <Rectangle x:Name="ErrorEdge" Width="3" Fill="{StaticResource Vermilion}" HorizontalAlignment="Left" Visibility="Hidden"/>
     </Grid>
 </Window>

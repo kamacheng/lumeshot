@@ -28,7 +28,7 @@ namespace Greenshot.Annotation
         private readonly AnnotationRenderer _renderer = new AnnotationRenderer();
 
         private AnnotationToolKind _activeTool = AnnotationToolKind.Select;
-        private Color _currentColor = Color.FromRgb(0xFF, 0x3B, 0x30);
+        private Color _currentColor = Color.FromRgb(0xEF, 0x35, 0x1C);
         private double _currentThickness = 3.5;
         private double _currentFontSize = 22.0;
         private ObfuscateMode _currentObfuscateMode = ObfuscateMode.Mosaic;
@@ -289,15 +289,52 @@ namespace Greenshot.Annotation
             return AnnotationItem.CloneList(_items);
         }
 
+        internal System.Drawing.Bitmap MergeCopy(System.Drawing.Bitmap source) =>
+            _renderer.MergeCopy(source, _items, _sourceBitmap);
+
+        internal void MergeInto(System.Drawing.Bitmap crop, IReadOnlyList<AnnotationItem> items) =>
+            _renderer.MergeInto(crop, items, _sourceBitmap);
+
         public void OffsetAll(double dx, double dy)
         {
             if (Math.Abs(dx) < 0.001 && Math.Abs(dy) < 0.001) return;
+            _history.Offset(dx, dy);
             foreach (var item in _items)
             {
                 item.MoveBy(dx, dy);
             }
             _renderer.InvalidateCache();
             InvalidateVisual();
+        }
+
+        internal void RotateClockwise(int oldHeight, int oldWidth)
+        {
+            Point Rotate(Point p) => new Point(oldHeight - p.Y, p.X);
+
+            void Transform(AnnotationItem item)
+            {
+                item.Start = Rotate(item.Start);
+                item.End = Rotate(item.End);
+                if (item.Points != null)
+                    for (int i = 0; i < item.Points.Count; i++) item.Points[i] = Rotate(item.Points[i]);
+
+                // Text stays upright. The rotated anchor is the top-right, not the top-left.
+                if (item.Kind == AnnotationToolKind.Text)
+                {
+                    item.MeasuredTextSize = AnnotationRenderer.MeasureTextSize(item.Text, item.FontSize);
+                    var bounds = item.GetBounds();
+                    double x = Math.Max(0, Math.Min(oldHeight, item.Start.X) - bounds.Width);
+                    double y = Math.Max(0, Math.Min(oldWidth - bounds.Height, item.Start.Y));
+                    item.MoveBy(x - item.Start.X, y - item.Start.Y);
+                }
+            }
+
+            _items.ForEach(Transform);
+            _history.Transform(Transform);
+            _selectedItem = null;
+            _renderer.InvalidateCache();
+            InvalidateVisual();
+            StateChanged?.Invoke();
         }
 
         public void ClearAll()
@@ -885,7 +922,7 @@ namespace Greenshot.Annotation
                 && _hoverPoint.HasValue
                 && _dragMode != DragMode.Moving)
             {
-                double r = Math.Max(14.0, _currentObfuscateStrength * 2.2) * 0.5;
+                double r = AnnotationItem.BrushWidth(_currentObfuscateStrength) * 0.5;
                 double invScale = 1.0 / Math.Max(0.25, DisplayScale);
                 if (Math.Abs(invScale - 1.0) < 0.05)
                 {

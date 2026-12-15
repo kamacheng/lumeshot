@@ -133,6 +133,22 @@ namespace Greenshot.Base.Core
             return LockOwned(new Bitmap(image));
         }
 
+        // Do not infer opacity from the file format or sample a few corners. Even a
+        // single transparent pixel requires the normal PNG + white DIB fallback.
+        internal static bool IsOpaque(Bitmap bitmap)
+        {
+            if (!Image.IsAlphaPixelFormat(bitmap.PixelFormat))
+                return bitmap.PixelFormat == PixelFormat.Format24bppRgb || bitmap.PixelFormat == PixelFormat.Format32bppRgb;
+            if (bitmap.PixelFormat != PixelFormat.Format32bppArgb && bitmap.PixelFormat != PixelFormat.Format32bppPArgb)
+                return false;
+
+            using var pixels = ToBgra32(bitmap);
+            var bytes = pixels.Pixels;
+            for (int i = 3; i < bytes.Length; i += 4)
+                if (bytes[i] != 255) return false;
+            return true;
+        }
+
         /// <summary>
         /// The pixels blended onto white and opaque, for CF_DIB which has no defined alpha channel
         /// </summary>

@@ -1,5 +1,4 @@
 using System;
-using System.ComponentModel;
 using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Windows;
@@ -8,8 +7,6 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
-using Dapplo.Ini;
-using Greenshot.Base.Core;
 using Greenshot.Base.Wpf;
 using Greenshot.Shell;
 using log4net;
@@ -18,21 +15,19 @@ using Screen = System.Windows.Forms.Screen;
 namespace Greenshot.Pin
 {
     /// <summary>
-    /// Plain Frame signature frosted-glass floating note card for clipboard plain text (F3).
-    /// Reuses native Windows 11 Windows.UI.Composition frosted glass (CompositionGlassBackdrop).
+    /// Floating note for clipboard or recognized text (F3).
     /// </summary>
     public partial class TextPinWindow : Window, IPinWindow
     {
         private static readonly ILog Log = LogManager.GetLogger(typeof(TextPinWindow));
-        private static readonly ICoreConfiguration CoreConfig = IniConfigRegistry.GetSection<ICoreConfiguration>();
 
         private const double MinCardWidth = 220.0;
         private const double MaxCardWidth = 620.0;
-        private const double MinCardHeight = 64.0;
+        private const double MinCardHeight = 96.0;
         private const double MaxCardHeight = 520.0;
         private const double MinFontSize = 10.5;
         private const double MaxFontSize = 32.0;
-        private const double DefaultFontSize = 14.0;
+        private const double DefaultFontSize = 15.0;
         private const int MaxDisplayChars = 2400;
         private const int MaxDisplayLines = 50;
         private const int MaxMeasureChars = 600;
@@ -94,7 +89,6 @@ namespace Greenshot.Pin
         private readonly double _initialWidth;
         private readonly double _initialHeight;
 
-        private CompositionGlassBackdrop _glassBackdrop;
         private Size _initialComputedSize;
         private double _overflowAtMinFontSize = double.MaxValue;
         private double _noteFontSize = DefaultFontSize;
@@ -204,7 +198,6 @@ namespace Greenshot.Pin
             NoteTextBlock.Text = _displayText;
             ApplyFontSizeMetrics();
 
-            // Pre-size window BEFORE Show/OnSourceInitialized so CompositionGlassBackdrop never initializes at 1x1
             _initialComputedSize = ComputeCardSize(_noteFontSize);
             if (_initialComputedSize.Height >= MaxCardHeight - 0.5)
             {
@@ -224,12 +217,6 @@ namespace Greenshot.Pin
             PreviewKeyDown += OnNotePreviewKeyDown;
             Deactivated += (_, _) => { if (_isEditingNote) CommitInlineEdit(); };
 
-            ThemeManager.Instance.PaletteChanged += OnExternalPaletteChanged;
-            if (CoreConfig is INotifyPropertyChanged confNotify)
-            {
-                confNotify.PropertyChanged += OnThemeOrConfigChanged;
-            }
-
             PinManager.Register(this);
         }
 
@@ -244,25 +231,14 @@ namespace Greenshot.Pin
             }
             _isClickThrough = enabled;
             PinManager.ApplyWindowClickThrough(this, enabled);
-            OuterFrame.BorderThickness = new Thickness(enabled ? 0 : 1);
+            // Keep the frame inset constant so the text stays on the same pixels.
+            FadeHoverActions(!enabled && IsMouseOver ? 1.0 : 0.0);
             ClickThroughRim.Visibility = enabled ? Visibility.Visible : Visibility.Collapsed;
-            _glassBackdrop?.SyncBoundsAndZOrder(forceShow: Visibility == Visibility.Visible);
         }
 
         public void SetPinHidden(bool hidden)
         {
             Visibility = hidden ? Visibility.Hidden : Visibility.Visible;
-            _glassBackdrop?.SyncBoundsAndZOrder(forceShow: !hidden);
-        }
-
-        public void RefreshAppearance()
-        {
-            if (!Dispatcher.CheckAccess())
-            {
-                _ = Dispatcher.BeginInvoke(new Action(ApplyThemeChrome));
-                return;
-            }
-            ApplyThemeChrome();
         }
 
         public void CloseWithoutArchive()
@@ -279,11 +255,7 @@ namespace Greenshot.Pin
                 int exStyle = GetWindowLong(hwnd, GwlExStyle);
                 SetWindowLong(hwnd, GwlExStyle, exStyle | WsExToolWindow);
             }
-
-            bool isDark = ThemeManager.Instance.IsDarkTheme;
-            _glassBackdrop = new CompositionGlassBackdrop();
-            _glassBackdrop.Attach(this, isDark, CoreConfig.FrostStrength, squareCorners: true);
-            ApplyThemeChrome();
+            WindowFrameTheme.SetSquareCorners(this);
         }
 
         private void OnLoaded(object sender, RoutedEventArgs e)
@@ -304,7 +276,6 @@ namespace Greenshot.Pin
                     double monScale = GetMonitorDpiScaleAt(px + (int)(targetW * sx * 0.5), py + (int)(targetH * sy * 0.5));
                     int pw = (int)Math.Round(targetW * monScale);
                     int ph = (int)Math.Round(targetH * monScale);
-                    SetWindowPos(hwnd, IntPtr.Zero, px, py, pw, ph, SwpNoZOrder | SwpNoActivate);
                     SetWindowPos(hwnd, IntPtr.Zero, px, py, pw, ph, SwpNoZOrder | SwpNoActivate);
                 }
                 else
@@ -333,7 +304,6 @@ namespace Greenshot.Pin
                 if (hwnd != IntPtr.Zero)
                 {
                     SetWindowPos(hwnd, IntPtr.Zero, px, py, pw, ph, SwpNoZOrder | SwpNoActivate);
-                    SetWindowPos(hwnd, IntPtr.Zero, px, py, pw, ph, SwpNoZOrder | SwpNoActivate);
                 }
                 else
                 {
@@ -344,24 +314,11 @@ namespace Greenshot.Pin
                 }
             }
 
-            _glassBackdrop?.SyncBoundsAndZOrder(forceShow: true);
             PlayEntranceReveal();
             Activate();
         }
 
-        private void PlayEntranceReveal()
-        {
-            if (!SystemParameters.ClientAreaAnimation)
-            {
-                return;
-            }
-
-            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-            var dur = TimeSpan.FromMilliseconds(130);
-            NoteScale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.96, 1.0, dur) { EasingFunction = ease });
-            NoteScale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.96, 1.0, dur) { EasingFunction = ease });
-            OuterFrame.BeginAnimation(OpacityProperty, new DoubleAnimation(0.0, 1.0, dur) { EasingFunction = ease });
-        }
+        private void PlayEntranceReveal() => Styles.PorcelainMotion.Reveal(OuterFrame, 90, 0.7);
 
         internal void BeginInlineEdit()
         {
@@ -373,11 +330,13 @@ namespace Greenshot.Pin
 
             _isEditingNote = true;
             NoteEditorBox.FontSize = _noteFontSize;
+            TextBlock.SetLineHeight(NoteEditorBox, NoteTextBlock.LineHeight);
             NoteEditorBox.Text = _text;
             TextScroller.Visibility = Visibility.Collapsed;
             NoteEditorBox.Visibility = Visibility.Visible;
             HoverActions.BeginAnimation(OpacityProperty, null);
             HoverActions.Opacity = 0.0;
+            HoverActions.IsHitTestVisible = false;
             HoverActions.Visibility = Visibility.Collapsed;
 
             _ = Dispatcher.BeginInvoke(new Action(() =>
@@ -396,7 +355,7 @@ namespace Greenshot.Pin
             NoteEditorBox.Visibility = Visibility.Collapsed;
             TextScroller.Visibility = Visibility.Visible;
             HoverActions.Visibility = Visibility.Visible;
-            HoverActions.Opacity = 0.0;
+            FadeHoverActions(IsMouseOver && !_isClickThrough ? 1.0 : 0.0);
 
             if (!string.Equals(updated, _text, StringComparison.Ordinal))
             {
@@ -430,14 +389,6 @@ namespace Greenshot.Pin
 
         private void OnClosed(object sender, EventArgs e)
         {
-            ThemeManager.Instance.PaletteChanged -= OnExternalPaletteChanged;
-            if (CoreConfig is INotifyPropertyChanged confNotify)
-            {
-                confNotify.PropertyChanged -= OnThemeOrConfigChanged;
-            }
-
-            _glassBackdrop?.Dispose();
-            _glassBackdrop = null;
             PinManager.Unregister(this);
 
             if (!_suppressArchive)
@@ -456,47 +407,10 @@ namespace Greenshot.Pin
             }
         }
 
-        private void OnExternalPaletteChanged() => RefreshAppearance();
-
-        private void OnThemeOrConfigChanged(object sender, PropertyChangedEventArgs e) => RefreshAppearance();
-
-        private void ApplyThemeChrome()
-        {
-            _glassBackdrop?.Update(isDark: true, CoreConfig.FrostStrength);
-
-            bool hasGlass = _glassBackdrop?.IsCompositionActive == true;
-            HitLayer.Background = new SolidColorBrush(Color.FromArgb(0x02, 0x00, 0x00, 0x00));
-            OuterFrame.Background = hasGlass
-                ? Brushes.Transparent
-                : new SolidColorBrush(Color.FromArgb(0xEE, 0x16, 0x16, 0x1A));
-            OuterFrame.BorderBrush = CreateSpecularBorder(
-                Color.FromArgb(0x4E, 0xFF, 0xFF, 0xFF),
-                Color.FromArgb(0x28, 0xFF, 0xFF, 0xFF),
-                Color.FromArgb(0x16, 0xFF, 0xFF, 0xFF));
-            NoteTextBlock.Foreground = new SolidColorBrush(Color.FromArgb(0xF5, 0xFF, 0xFF, 0xFF));
-            var iconBrush = new SolidColorBrush(Color.FromArgb(0xDC, 0xFF, 0xFF, 0xFF));
-            CopyIconPath.Stroke = iconBrush;
-            CloseIconPath.Stroke = iconBrush;
-            HoverActions.Background = new SolidColorBrush(Color.FromArgb(0x98, 0x12, 0x12, 0x16));
-            Resources["NoteMiniBtnHoverBrush"] = new SolidColorBrush(Color.FromArgb(0x24, 0xFF, 0xFF, 0xFF));
-            Resources["NoteMiniBtnPressedBrush"] = new SolidColorBrush(Color.FromArgb(0x38, 0xFF, 0xFF, 0xFF));
-            Resources["NoteScrollbarThumbBrush"] = new SolidColorBrush(Color.FromArgb(0x48, 0xFF, 0xFF, 0xFF));
-        }
-
-        private static LinearGradientBrush CreateSpecularBorder(Color top, Color mid, Color bottom)
-        {
-            var b = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(0, 1) };
-            b.GradientStops.Add(new GradientStop(top, 0.0));
-            b.GradientStops.Add(new GradientStop(mid, 0.35));
-            b.GradientStops.Add(new GradientStop(bottom, 1.0));
-            b.Freeze();
-            return b;
-        }
-
         private void ApplyFontSizeMetrics()
         {
             NoteTextBlock.FontSize = _noteFontSize;
-            NoteTextBlock.LineHeight = Math.Round(_noteFontSize * 1.55);
+            NoteTextBlock.LineHeight = Math.Round(_noteFontSize * (26.0 / 15));
         }
 
         private static double ComputeBaseNaturalWidth(string text, Typeface typeface)
@@ -520,8 +434,9 @@ namespace Greenshot.Pin
         {
             double scale = fontSize / DefaultFontSize;
             double scaledNaturalW = _baseNaturalLineWidth * scale;
-            double targetW = Math.Max(MinCardWidth, Math.Min(MaxCardWidth, Math.Ceiling(scaledNaturalW + 58.0)));
-            double innerW = Math.Max(120.0, targetW - 38.0);
+            double preferredWidth = _measureText.IndexOf('\n') >= 0 ? 330 : MinCardWidth;
+            double targetW = Math.Max(preferredWidth, Math.Min(MaxCardWidth, Math.Ceiling(scaledNaturalW + 58.0)));
+            double innerW = Math.Max(120.0, targetW - 42.0);
 
             // Fast path: if text already overflows MaxCardHeight at or below this font size (and width is capped), height is guaranteed MaxCardHeight!
             if (fontSize >= _overflowAtMinFontSize && targetW >= MaxCardWidth - 0.5)
@@ -539,10 +454,10 @@ namespace Greenshot.Pin
                 1.0)
             {
                 MaxTextWidth = innerW,
-                LineHeight = Math.Round(fontSize * 1.55)
+                LineHeight = Math.Round(fontSize * (26.0 / 15))
             };
 
-            double rawH = Math.Ceiling(ft.Height + 36.0);
+            double rawH = Math.Ceiling(ft.Height + 86.0);
             if (rawH >= MaxCardHeight && targetW >= MaxCardWidth - 0.5 && fontSize < _overflowAtMinFontSize)
             {
                 _overflowAtMinFontSize = fontSize;
@@ -611,12 +526,19 @@ namespace Greenshot.Pin
 
         private void FadeHoverActions(double toOpacity)
         {
-            if (_isEditingNote && toOpacity > 0)
+            if ((_isEditingNote || _isClickThrough) && toOpacity > 0)
             {
                 return;
             }
-            var anim = new DoubleAnimation(toOpacity, TimeSpan.FromMilliseconds(140));
-            HoverActions.BeginAnimation(OpacityProperty, anim);
+            HoverActions.IsHitTestVisible = toOpacity > 0;
+            double from = HoverActions.Opacity;
+            HoverActions.BeginAnimation(OpacityProperty, null);
+            HoverActions.Opacity = toOpacity;
+            if (SystemParameters.ClientAreaAnimation)
+                HoverActions.BeginAnimation(OpacityProperty, new DoubleAnimation(from, toOpacity, TimeSpan.FromMilliseconds(85))
+                {
+                    FillBehavior = FillBehavior.Stop
+                });
         }
 
         private void OnNoteMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
@@ -679,7 +601,6 @@ namespace Greenshot.Pin
             }
 
             // Shift+Wheel scrolls long notes cleanly; bare Wheel scales font size freely up & down.
-            // Text notes keep full frosted-glass legibility synced with Settings FrostStrength (no opacity fade).
             bool ctrlDown = (GetAsyncKeyState(VkControl) & 0x8000) != 0 || (Keyboard.Modifiers & ModifierKeys.Control) != 0;
             bool shiftDown = (GetAsyncKeyState(VkShift) & 0x8000) != 0 || (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
 
@@ -796,40 +717,36 @@ namespace Greenshot.Pin
 
             // Group 1: Content Actions (2 at rest; +1 dynamic reset when font size != default)
             menu.Items.Add(ThemedMenu.CreateVectorItem("复制",
-                "M 5,2.5 H 12 A 1,1 0 0 1 13,3.5 V 11 A 1,1 0 0 1 12,12 H 6 A 1,1 0 0 1 5,11 Z M 3,5.5 V 12.5 A 1,1 0 0 0 4,13.5 H 10",
-                "Ctrl+C", CopyTextToClipboard));
+                "Menu.copy",
+                "Ctrl + C", CopyTextToClipboard));
             menu.Items.Add(ThemedMenu.CreateVectorItem("编辑",
-                "M 11.2,2.8 L 13.2,4.8 L 5.5,12.5 L 2.5,13.5 L 3.5,10.5 Z",
+                "Menu.pen",
                 "双击", BeginInlineEdit));
             if (Math.Abs(_noteFontSize - DefaultFontSize) >= 0.5)
             {
                 menu.Items.Add(ThemedMenu.CreateVectorItem("还原字号",
-                    "M 3.5,4 V 3 H 12.5 V 4 M 8,3 V 13 M 6,13 H 10",
+                    "Menu.type",
                     "1", () => SetFontSize(DefaultFontSize)));
             }
 
             menu.Items.Add(ThemedMenu.CreateSeparator());
 
             // Group 2: Window State (2)
-            menu.Items.Add(ThemedMenu.CreateCheckItem("始终置顶", Topmost, v =>
-            {
-                Topmost = v;
-                _glassBackdrop?.SyncBoundsAndZOrder(forceShow: true);
-            }));
+            menu.Items.Add(ThemedMenu.CreateCheckItem("始终置顶", Topmost, v => Topmost = v));
             var passItem = ThemedMenu.CreateCheckItem("鼠标穿透", _isClickThrough, v =>
             {
                 SetClickThrough(v);
                 CinemaOsdWindow.ShowMessage(v ? "已开启鼠标穿透 · Alt+F3 恢复" : "已解除鼠标穿透");
             });
-            passItem.Icon = ThemedMenu.CreateVectorGlyph("M 3,2.5 L 7,13 L 8.8,8.8 L 13,7 Z");
-            passItem.InputGestureText = "Ctrl+T";
+            passItem.Icon = ThemedMenu.CreateVectorGlyph("Menu.pass");
+            passItem.InputGestureText = "Ctrl + T";
             menu.Items.Add(passItem);
 
             menu.Items.Add(ThemedMenu.CreateSeparator());
 
             // Group 3: Close (1)
             menu.Items.Add(ThemedMenu.CreateVectorItem("关闭",
-                "M 4.5,4.5 L 11.5,11.5 M 11.5,4.5 L 4.5,11.5",
+                "Menu.close",
                 "Esc", Close));
 
             return menu;

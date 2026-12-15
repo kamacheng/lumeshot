@@ -190,13 +190,12 @@ namespace Greenshot.Capturing.Views
             var hoverPen = new Pen((Brush)FindResource("HotspotBrush"), 3);
             hoverPen.Freeze();
             var hoverBrush = (Brush)FindResource("HotspotHoverBrush");
-            double radius = ToolStyle.Scale(3);
             foreach (var (hotspot, number) in _numberedHotspots)
             {
                 bool hovered = hotspot == _hoveredHotspot;
                 dc.DrawGeometry(hovered ? hoverBrush : null, hovered ? hoverPen : pen, AreaOf(hotspot));
                 var badge = BadgeBounds(hotspot, number);
-                dc.DrawRoundedRectangle(ToolStyle.Accent, null, badge, radius, radius);
+                dc.DrawRectangle(ToolStyle.Accent, null, badge);
                 var text = BadgeText(number);
                 dc.DrawText(text, new Point(badge.X + (badge.Width - text.Width) / 2, badge.Y + (badge.Height - text.Height) / 2));
             }
@@ -267,7 +266,6 @@ namespace Greenshot.Capturing.Views
             };
             var badge = new Border
             {
-                CornerRadius = new CornerRadius(3),
                 MinWidth = 18,
                 Padding = new Thickness(4, 0, 4, 0),
                 Margin = new Thickness(0, 1, 8, 0),
@@ -297,7 +295,6 @@ namespace Greenshot.Capturing.Views
             var row = new Border
             {
                 Background = Brushes.Transparent,
-                CornerRadius = new CornerRadius(4),
                 Padding = new Thickness(4, 3, 4, 3),
                 Cursor = Cursors.Hand,
                 ToolTip = hotspot.ToolTipText,

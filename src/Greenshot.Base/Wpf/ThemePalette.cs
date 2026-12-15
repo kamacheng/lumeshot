@@ -30,12 +30,12 @@ namespace Greenshot.Base.Wpf
     public sealed class ThemePalette
     {
         /// <summary>
-        /// Plain Frame monochrome light accent: pure obsidian ink (zero Windows accent color bleed).
+        /// Cobalt used by the Porcelain panels.
         /// </summary>
-        public static readonly Color DefaultLightAccent = Color.FromRgb(20, 20, 24);
+        public static readonly Color DefaultLightAccent = PorcelainPalette.Accent.Color;
 
         /// <summary>
-        /// Plain Frame monochrome dark accent: pure luminous white (zero Windows accent color bleed).
+        /// Legacy dark accent.
         /// </summary>
         public static readonly Color DefaultDarkAccent = Color.FromRgb(242, 242, 244);
 
@@ -47,7 +47,7 @@ namespace Greenshot.Base.Wpf
         }
 
         /// <summary>
-        /// The Plain Frame monochrome light or dark palette (strict obsidian/snow neutrals, zero color bleed).
+        /// Window, text and control colors.
         /// </summary>
         public static ThemePalette Create(bool isDarkTheme, Color accent)
         {
@@ -56,7 +56,7 @@ namespace Greenshot.Base.Wpf
                 IsDark = isDarkTheme,
                 AccentBrush = Brush(accent),
                 AccentForegroundBrush = Brush(ReadableForeground(accent)),
-                BackgroundBrush = Brush(isDarkTheme, 18, 18, 21, 246, 246, 248),
+                BackgroundBrush = Brush(isDarkTheme, 18, 18, 21, 246, 249, 254),
                 BadgeBackground = Brush(isDarkTheme, 38, 38, 44, 232, 232, 237),
                 BorderBrush = Brush(isDarkTheme, 48, 48, 55, 214, 214, 222),
                 ButtonBackgroundBrush = Brush(isDarkTheme, 36, 36, 42, 234, 234, 239),
@@ -73,9 +73,9 @@ namespace Greenshot.Base.Wpf
                 ErrorBackground = Brush(isDarkTheme, 52, 24, 24, 253, 237, 237),
                 ErrorBorder = Brush(isDarkTheme, 127, 42, 42, 245, 194, 199),
                 ErrorBrush = Brush(isDarkTheme, 248, 113, 113, 153, 27, 27),
-                ForegroundBrush = Brush(isDarkTheme, 242, 242, 245, 20, 20, 24),
+                ForegroundBrush = Brush(isDarkTheme, 242, 242, 245, 24, 41, 65),
                 GroupBoxBrush = Brush(isDarkTheme, 24, 24, 29, 252, 252, 254),
-                MutedBrush = Brush(isDarkTheme, 146, 146, 156, 112, 112, 122),
+                MutedBrush = Brush(isDarkTheme, 146, 146, 156, 85, 102, 124),
                 TabItemBackgroundBrush = Brush(isDarkTheme, 34, 34, 40, 228, 228, 234),
                 TextBoxBackgroundBrush = Brush(isDarkTheme, 16, 16, 20, 255, 255, 255),
                 TitleBarBrush = Brush(isDarkTheme, 16, 16, 19, 242, 242, 245),

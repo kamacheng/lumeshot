@@ -438,13 +438,19 @@ namespace Greenshot.Base.Core
         private static void AddImageFormats(ClipboardContent content, Image imageToSave, IList<ClipboardFormat> activeFormats, int? pngCompressionLevel)
         {
             var contents = content.Contents;
+            bool opaque = false;
+            if (imageToSave is Bitmap bitmap && (long)bitmap.Width * bitmap.Height >= 256 * 256)
+            {
+                try { opaque = ClipboardBitmapConverter.IsOpaque(bitmap); }
+                catch (Exception ex) { Log.Debug("Could not check bitmap opacity", ex); }
+            }
             // The PNG, HTML and HTMLDATAURL formats all use the same PNG, it's encoded only once
             MemoryStream pngStream = null;
             MemoryStream GetPngStream()
             {
                 if (pngStream == null)
                 {
-                    pngStream = content.Own(CreatePngStream(imageToSave, pngCompressionLevel));
+                    pngStream = content.Own(CreatePngStream(imageToSave, pngCompressionLevel, opaque));
                 }
                 return pngStream;
             }
@@ -495,7 +501,7 @@ namespace Greenshot.Base.Core
                 try
                 {
                     // CF_DIB has no defined alpha channel, many applications show transparent pixels black: place it on white (drawn before the lock)
-                    var flattened = hasAlpha && (dibFormats & DibFormats.Dib) != 0 ? content.Own(ClipboardBitmapConverter.FlattenOnWhite(imageToSave)) : null;
+                    var flattened = !opaque && hasAlpha && (dibFormats & DibFormats.Dib) != 0 ? content.Own(ClipboardBitmapConverter.FlattenOnWhite(imageToSave)) : null;
                     // The locked bits of the image, no copy: the DIBs are encoded straight into the clipboard memory when the contents are placed, CF_DIBV5 before CF_DIB
                     var pixels = content.Own(ClipboardBitmapConverter.ToBgra32(imageToSave));
                     if (flattened != null)
@@ -543,7 +549,7 @@ namespace Greenshot.Base.Core
         /// Uses native Win32 GDI+ PNG encoding by default (5x-6x faster than managed ImageSharp on .NET Framework 4.8
         /// with identical bit-exact lossless RGBA fidelity), falling back to ImageIO when an explicit compression level is requested.
         /// </summary>
-        private static MemoryStream CreatePngStream(Image image, int? pngCompressionLevel)
+        private static MemoryStream CreatePngStream(Image image, int? pngCompressionLevel, bool opaque)
         {
             var pngStream = RecyclableMemoryStreamFactory.GetStream("ClipboardHelper.PNG");
             try
@@ -552,7 +558,13 @@ namespace Greenshot.Base.Core
                 {
                     try
                     {
-                        if (image.PixelFormat != PixelFormat.Format8bppIndexed)
+                        if (opaque && image is Bitmap bmp && bmp.PixelFormat != PixelFormat.Format24bppRgb)
+                        {
+                            // Omit the redundant alpha channel of opaque screen captures.
+                            using var rgb = bmp.Clone(new Rectangle(0, 0, bmp.Width, bmp.Height), PixelFormat.Format24bppRgb);
+                            rgb.Save(pngStream, ImageFormat.Png);
+                        }
+                        else if (image.PixelFormat != PixelFormat.Format8bppIndexed)
                         {
                             image.Save(pngStream, ImageFormat.Png);
                         }

@@ -2,7 +2,6 @@ using System;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
-using System.Windows.Media;
 using Greenshot.Ocr;
 
 namespace Greenshot.Pin
@@ -113,65 +112,14 @@ namespace Greenshot.Pin
             }
 
             var work = System.Windows.Forms.Screen.FromPoint(new System.Drawing.Point(centerScreenX, centerScreenY)).WorkingArea;
-            int padPx = (int)Math.Round(shadowPad * monScale);
-            int contentLeft = pinRect.Left + padPx;
-            int contentTop = pinRect.Top + padPx;
-            int contentRight = pinRect.Right - padPx;
-            int contentBottom = pinRect.Bottom - padPx;
-
-            UpdateLayout();
-            var dpi = VisualTreeHelper.GetDpi(this);
-            double tbScaleX = Math.Max(0.5, dpi.DpiScaleX);
-            double tbScaleY = Math.Max(0.5, dpi.DpiScaleY);
-            int marginLeft = (int)Math.Round(18 * tbScaleX);
-            int marginTop = (int)Math.Round(12 * tbScaleY);
-            int marginBottom = (int)Math.Round(20 * tbScaleY);
-            int gap = (int)Math.Round(8 * monScale);
-            int mainCapsulePx = (int)Math.Round(40 * tbScaleY);
-            int drawerReservePx = (int)Math.Round(135 * tbScaleY);
-
-            bool fitsBelow = contentBottom + gap + mainCapsulePx <= work.Bottom - gap;
-            bool fitsAbove = contentTop - gap - mainCapsulePx >= work.Top + gap;
-
-            // Expand editor drawer away from the pin image whenever monitor room allows
-            bool expandDown = fitsBelow && (contentBottom + gap + mainCapsulePx + drawerReservePx <= work.Bottom - gap);
-            if (Toolbar.ExpandEditorDownward != expandDown)
-            {
-                Toolbar.ExpandEditorDownward = expandDown;
-                UpdateLayout();
-            }
-
-            int tbW = Math.Max(1, (int)Math.Round(ActualWidth * tbScaleX));
-            int tbH = Math.Max(1, (int)Math.Round(ActualHeight * tbScaleY));
-            int visualH = tbH - marginTop - marginBottom;
-
-            int desiredX = (contentLeft + contentRight) / 2 - tbW / 2;
-            int minX = work.Left - marginLeft + gap;
-            int maxX = work.Right - tbW + marginLeft - gap;
-            int targetX = Math.Max(minX, Math.Min(maxX, desiredX));
-
-            int targetY;
-            if (fitsBelow && (contentBottom + gap + visualH <= work.Bottom - gap))
-            {
-                targetY = contentBottom + gap - marginTop;
-            }
-            else if (fitsAbove && (contentTop - gap - visualH >= work.Top + gap))
-            {
-                targetY = contentTop - gap - visualH - marginTop;
-            }
-            else if (fitsBelow)
-            {
-                targetY = work.Bottom - visualH - marginTop - gap;
-            }
-            else
-            {
-                targetY = work.Top + gap - marginTop;
-            }
-
-            int minY = work.Top + gap - marginTop;
-            int maxY = work.Bottom - visualH - marginTop - gap;
-            targetY = Math.Max(minY, Math.Min(maxY, targetY));
-
+            var content = new Rect((pinRect.Left - work.Left) / monScale + shadowPad,
+                (pinRect.Top - work.Top) / monScale + shadowPad,
+                Math.Max(1, (pinRect.Right - pinRect.Left) / monScale - shadowPad * 2),
+                Math.Max(1, (pinRect.Bottom - pinRect.Top) / monScale - shadowPad * 2));
+            var origin = Toolbar.PlaceBeside(content, new Size(work.Width / monScale, work.Height / monScale));
+            var margin = ((FrameworkElement)Content).Margin;
+            int targetX = work.Left + (int)Math.Round((origin.X - margin.Left) * monScale);
+            int targetY = work.Top + (int)Math.Round((origin.Y - margin.Top) * monScale);
             SetWindowPos(tbHwnd, IntPtr.Zero, targetX, targetY, 0, 0, SwpNoSize | SwpNoZOrder | SwpNoActivate);
         }
     }

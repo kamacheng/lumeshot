@@ -12,13 +12,15 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.ComTypes;
 using System.Text;
-using System.Threading;
+using System.Collections.Generic;
+using LumeShot.Packaging;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
 using Microsoft.Win32;
 
@@ -244,47 +246,22 @@ namespace LumeShotSetup
             return File.Exists(System.IO.Path.Combine(dir, "app", "LumeShot.exe"));
         }
 
-        public static void StopRunningInstances(string hintDir)
+        private static void RequireStopped(string root)
         {
-            try
+            string core = System.IO.Path.Combine(root, PackageFiles.Core);
+            foreach (var process in Process.GetProcessesByName("LumeShot"))
             {
-                // 1. Ask existing LumeShot instance to exit gracefully via IPC (--exit)
-                string candidate = !string.IsNullOrEmpty(hintDir)
-                    ? System.IO.Path.Combine(hintDir, "app", "LumeShot.exe")
-                    : null;
-                if (!string.IsNullOrEmpty(candidate) && File.Exists(candidate) && Process.GetProcessesByName("LumeShot").Length > 0)
+                using (process)
                 {
                     try
                     {
-                        using (var p = Process.Start(new ProcessStartInfo(candidate, "--exit")
-                        {
-                            UseShellExecute = false,
-                            CreateNoWindow = true
-                        }))
-                        {
-                            if (p != null) p.WaitForExit(2000);
-                        }
-                        Thread.Sleep(350);
+                        if (String.Equals(process.MainModule.FileName, core, StringComparison.OrdinalIgnoreCase))
+                            throw new IOException("请保存贴图并从托盘退出 LumeShot 后重试。");
                     }
-                    catch { }
-                }
-
-                // 2. Ensure all remaining LumeShot processes have exited before overwriting files
-                foreach (var p in Process.GetProcessesByName("LumeShot"))
-                {
-                    try
-                    {
-                        if (!p.HasExited)
-                        {
-                            p.CloseMainWindow();
-                            if (!p.WaitForExit(1200)) p.Kill();
-                            p.WaitForExit(1000);
-                        }
-                    }
-                    catch { }
+                    catch (InvalidOperationException) { /* Process already exited. */ }
+                    catch (System.ComponentModel.Win32Exception) { /* Another user's process. */ }
                 }
             }
-            catch { }
         }
 
         public static void Install(
@@ -301,115 +278,53 @@ namespace LumeShotSetup
                 throw new InvalidOperationException(isZh ? "安装包数据不完整或已损坏。" : "Installer payload is missing or corrupted.");
             }
 
-            reportProgress(0.05, isZh ? "正在检查运行中的实例…" : "Closing running instances…");
-            StopRunningInstances(targetDir);
-            Thread.Sleep(150);
-
+            reportProgress(0.05, isZh ? "正在检查安装目录…" : "Checking installation directory…");
+            targetDir = PackageFiles.ValidateRoot(targetDir, true);
+            RequireStopped(targetDir);
             Directory.CreateDirectory(targetDir);
-
-            // Preserve user's existing lumeshot.ini across upgrades or previous uninstall-with-keep-prefs!
-            string appDir = System.IO.Path.Combine(targetDir, "app");
-            string existingIniPath = System.IO.Path.Combine(appDir, "lumeshot.ini");
-            string roamingIniPath = System.IO.Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                AppName,
-                "lumeshot.ini");
-            byte[] preservedIni = null;
-            if (File.Exists(existingIniPath))
-            {
-                try { preservedIni = File.ReadAllBytes(existingIniPath); } catch { }
-            }
-            else if (File.Exists(roamingIniPath))
-            {
-                try { preservedIni = File.ReadAllBytes(roamingIniPath); } catch { }
-            }
-
-            // Clean old app/ directory if upgrading so stale DLLs never linger
-            if (Directory.Exists(appDir))
-            {
-                for (int attempt = 0; attempt < 6; attempt++)
-                {
-                    try
-                    {
-                        Directory.Delete(appDir, true);
-                        break;
-                    }
-                    catch
-                    {
-                        Thread.Sleep(200);
-                    }
-                }
-            }
-
-            reportProgress(0.10, isZh ? "正在解压程序文件…" : "Extracting application files…");
-
-            long totalUncompressed = 0;
-            using (var fs = new FileStream(selfExe, FileMode.Open, FileAccess.Read, FileShare.Read))
-            using (var sub = new SubStream(fs, payloadOff, payloadLen))
-            using (var zip = new ZipArchive(sub, ZipArchiveMode.Read))
-            {
-                foreach (var entry in zip.Entries) totalUncompressed += entry.Length;
-                if (totalUncompressed <= 0) totalUncompressed = 1;
-
-                long extracted = 0;
-                byte[] buf = new byte[65536];
-                foreach (var entry in zip.Entries)
-                {
-                    string rel = entry.FullName.Replace('/', '\\');
-                    if (rel.StartsWith("LumeShot\\", StringComparison.OrdinalIgnoreCase))
-                    {
-                        rel = rel.Substring("LumeShot\\".Length);
-                    }
-                    if (string.IsNullOrEmpty(rel)) continue;
-
-                    string outPath = System.IO.Path.Combine(targetDir, rel);
-                    if (rel.EndsWith("\\", StringComparison.Ordinal))
-                    {
-                        Directory.CreateDirectory(outPath);
-                        continue;
-                    }
-
-                    string parent = System.IO.Path.GetDirectoryName(outPath);
-                    if (!string.IsNullOrEmpty(parent)) Directory.CreateDirectory(parent);
-
-                    using (var es = entry.Open())
-                    using (var os = new FileStream(outPath, FileMode.Create, FileAccess.Write, FileShare.None))
-                    {
-                        int n;
-                        while ((n = es.Read(buf, 0, buf.Length)) > 0)
-                        {
-                            os.Write(buf, 0, n);
-                            extracted += n;
-                        }
-                    }
-
-                    double frac = 0.10 + 0.78 * Math.Min(1.0, (double)extracted / totalUncompressed);
-                    reportProgress(frac, isZh ? "正在解压程序文件…" : "Extracting application files…");
-                }
-            }
-
-            // Restore preserved user settings if upgrading / reinstalling
-            if (preservedIni != null && preservedIni.Length > 0)
-            {
-                try { File.WriteAllBytes(existingIniPath, preservedIni); } catch { }
-            }
-
-            // Write ~80 KB Uninstall.exe (stub only, identical Win11 Acrylic UI!)
-            reportProgress(0.91, isZh ? "正在创建卸载程序与快捷方式…" : "Creating uninstaller & shortcuts…");
+            string stage = PackageFiles.NewStage(targetDir);
+            string next = System.IO.Path.Combine(stage, "next");
             string uninstExe = System.IO.Path.Combine(targetDir, "Uninstall.exe");
-            using (var src = new FileStream(selfExe, FileMode.Open, FileAccess.Read, FileShare.Read))
-            using (var dst = new FileStream(uninstExe, FileMode.Create, FileAccess.Write, FileShare.None))
+            var files = new List<string>();
+            long totalUncompressed = 0;
+            try
             {
-                byte[] buf = new byte[65536];
-                long remaining = payloadOff;
-                while (remaining > 0)
+                using (var fs = new FileStream(selfExe, FileMode.Open, FileAccess.Read, FileShare.Read))
+                using (var sub = new SubStream(fs, payloadOff, payloadLen))
+                using (var zip = new ZipArchive(sub, ZipArchiveMode.Read))
                 {
-                    int toRead = (int)Math.Min(buf.Length, remaining);
-                    int n = src.Read(buf, 0, toRead);
-                    if (n <= 0) break;
-                    dst.Write(buf, 0, n);
-                    remaining -= n;
+                    files = PackageFiles.Extract(zip, stage, GetAppVersion(), frac =>
+                        reportProgress(0.10 + 0.78 * frac, isZh ? "正在解压程序文件…" : "Extracting application files…"));
+                    foreach (var entry in zip.Entries) totalUncompressed += entry.Length;
                 }
+
+                string roamingIniPath = System.IO.Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), AppName, "lumeshot.ini");
+                if (!File.Exists(System.IO.Path.Combine(targetDir, PackageFiles.Preferences)) && File.Exists(roamingIniPath))
+                    File.Copy(roamingIniPath, System.IO.Path.Combine(next, PackageFiles.Preferences), true);
+
+                reportProgress(0.91, isZh ? "正在创建卸载程序与快捷方式…" : "Creating uninstaller and shortcuts…");
+                PackageFiles.WriteManifest(next, files);
+                files.Add("Uninstall.exe");
+                using (var src = File.OpenRead(selfExe))
+                using (var dst = new FileStream(System.IO.Path.Combine(next, "Uninstall.exe"), FileMode.CreateNew, FileAccess.Write))
+                {
+                    byte[] buf = new byte[65536];
+                    long remaining = payloadOff;
+                    while (remaining > 0)
+                    {
+                        int n = src.Read(buf, 0, (int)Math.Min(buf.Length, remaining));
+                        if (n <= 0) throw new EndOfStreamException();
+                        dst.Write(buf, 0, n);
+                        remaining -= n;
+                    }
+                }
+                PackageFiles.Apply(targetDir, stage, files, null);
+            }
+            finally
+            {
+                PackageFiles.CleanFiles(next, files);
+                PackageFiles.TrimEmpty(stage);
             }
 
             string rootLauncher = System.IO.Path.Combine(targetDir, "LumeShot.exe");
@@ -517,77 +432,47 @@ namespace LumeShotSetup
 
         public static void Uninstall(string installDir, bool removePreferences)
         {
-            StopRunningInstances(installDir);
-            Thread.Sleep(200);
-
-            string roamingDir = System.IO.Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                AppName);
-            string localLogDir = System.IO.Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                AppName);
-
-            // If user chooses to KEEP preferences, safely back up portable app\lumeshot.ini to %APPDATA%\LumeShot\ before removing installDir
-            if (!removePreferences && !string.IsNullOrEmpty(installDir))
+            installDir = PackageFiles.ValidateRoot(installDir, false);
+            using (var key = Registry.CurrentUser.OpenSubKey(AppRegKey))
             {
-                string portableIni = System.IO.Path.Combine(installDir, "app", "lumeshot.ini");
-                if (File.Exists(portableIni))
-                {
-                    try
-                    {
-                        Directory.CreateDirectory(roamingDir);
-                        File.Copy(portableIni, System.IO.Path.Combine(roamingDir, "lumeshot.ini"), true);
-                    }
-                    catch { }
-                }
-            }
-            else if (removePreferences)
-            {
-                try { if (Directory.Exists(roamingDir)) Directory.Delete(roamingDir, true); } catch { }
-                try { if (Directory.Exists(localLogDir)) Directory.Delete(localLogDir, true); } catch { }
+                if (key == null || !String.Equals(key.GetValue("InstallDir") as string, installDir, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException("此目录与已注册的 LumeShot 安装位置不一致。");
             }
 
-            // Remove Desktop & Start Menu shortcuts
-            string desktopLnk = System.IO.Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
-                AppName + ".lnk");
-            try { if (File.Exists(desktopLnk)) File.Delete(desktopLnk); } catch { }
+            PackageFiles.ReadManifest(installDir);
+            RequireStopped(installDir);
+            string portableIni = System.IO.Path.Combine(installDir, PackageFiles.Preferences);
+            string roamingDir = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), AppName);
+            string roamingIni = System.IO.Path.Combine(roamingDir, "lumeshot.ini");
+            string logDir = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), AppName);
+            PackageFiles.CheckOrdinaryPath(portableIni);
+            PackageFiles.CheckOrdinaryPath(roamingIni);
+            if (!removePreferences && File.Exists(portableIni))
+            {
+                Directory.CreateDirectory(roamingDir);
+                File.Copy(portableIni, roamingIni, true);
+            }
 
-            string smDir = System.IO.Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.Programs),
-                AppName);
-            try { if (Directory.Exists(smDir)) Directory.Delete(smDir, true); } catch { }
+            // Only registered, explicitly listed program files. Never recurse into a user-selected folder.
+            PackageFiles.RemoveInstalledFiles(installDir);
+            if (removePreferences)
+            {
+                File.Delete(roamingIni);
+                PackageFiles.CleanFiles(logDir, new[] { "LumeShot.log", "LumeShot.log.1", "LumeShot.log.2", "LumeShot.log.3" });
+            }
 
-            // Remove autostart & HKCU uninstall/app registry keys
+            string desktopLnk = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), AppName + ".lnk");
+            try { File.Delete(desktopLnk); } catch (IOException) { }
+            string smDir = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), AppName);
+            PackageFiles.CleanFiles(smDir, new[] { "LumeShot.lnk", "卸载 LumeShot.lnk", "Uninstall LumeShot.lnk" });
             RemoveAutostartRegistry();
             TryDeleteSubKeyTree(UninstKey);
             TryDeleteSubKeyTree(AppRegKey);
-
             Native.NotifyShellChanged();
 
-            // Remove app/ and root launcher immediately, then schedule clean self-delete of Uninstall.exe & installDir
-            if (!string.IsNullOrEmpty(installDir) && Directory.Exists(installDir))
-            {
-                string appDir = System.IO.Path.Combine(installDir, "app");
-                try { if (Directory.Exists(appDir)) Directory.Delete(appDir, true); } catch { }
-                string rootLauncher = System.IO.Path.Combine(installDir, "LumeShot.exe");
-                try { if (File.Exists(rootLauncher)) File.Delete(rootLauncher); } catch { }
-
-                try
-                {
-                    var psi = new ProcessStartInfo
-                    {
-                        FileName = "cmd.exe",
-                        Arguments = "/c ping 127.0.0.1 -n 3 >nul & rmdir /s /q \"" + installDir.TrimEnd('\\') + "\"",
-                        WorkingDirectory = System.IO.Path.GetTempPath(),
-                        WindowStyle = ProcessWindowStyle.Hidden,
-                        CreateNoWindow = true,
-                        UseShellExecute = false
-                    };
-                    Process.Start(psi);
-                }
-                catch { }
-            }
+            // A running uninstall stub may be locked. Leave that one file instead of a command shell deletion.
+            PackageFiles.CleanFiles(installDir, new[] { "Uninstall.exe" });
+            PackageFiles.TrimEmpty(installDir);
         }
 
         private static void TryDeleteSubKeyTree(string subKey)
@@ -1282,9 +1167,20 @@ namespace LumeShotSetup
                 uninstBtn.IsEnabled = false;
                 cancelBtn.IsEnabled = false;
                 uninstBtn.Content = _isZh ? "正在卸载…" : "Uninstalling…";
-                await Task.Run(() => SetupEngine.Uninstall(_installDir, removePrefs));
-                _busy = false;
-                Close();
+                try
+                {
+                    await Task.Run(() => SetupEngine.Uninstall(_installDir, removePrefs));
+                    _busy = false;
+                    Close();
+                }
+                catch (Exception ex)
+                {
+                    _busy = false;
+                    _closeBtn.IsEnabled = prefsRow.IsEnabled = uninstBtn.IsEnabled = cancelBtn.IsEnabled = true;
+                    _closeBtn.Opacity = prefsRow.Opacity = 1;
+                    uninstBtn.Content = _isZh ? "重试" : "Retry";
+                    MessageBox.Show(this, ex.Message, "LumeShot", MessageBoxButton.OK, MessageBoxImage.Warning);
+                }
             };
             Grid.SetColumn(uninstBtn, 2);
             btnRow.Children.Add(uninstBtn);
@@ -1323,53 +1219,20 @@ namespace LumeShotSetup
             return sp;
         }
 
-        private static Viewbox CreateLumeShotLogo(double size)
+        private static Image CreateLumeShotLogo(double size)
         {
-            // Minimalist monochrome precision viewfinder emblem matching LumeShot's app icon
-            var canvas = new Canvas { Width = 128, Height = 128 };
-
-            // 03 交叉裁切角 (Interlocking Crop)
-            var backBlade = new System.Windows.Shapes.Path
+            // Setup and its standalone uninstaller share the PNG from the 256 px ICO frame.
+            using (var stream = typeof(SetupWindow).Assembly.GetManifestResourceStream("LumeShot.Icon.png"))
             {
-                Data = Geometry.Parse("M 94,114 C 94,117 92,118 89,118 H 81 C 78,118 76,116 76,113 V 52 H 15 C 12,52 10,50 10,47 V 39 C 10,36 12,34 15,34 H 86 C 91,34 94,37 94,42 Z"),
-                Fill = new LinearGradientBrush(
-                    Color.FromRgb(134, 140, 157),
-                    Color.FromRgb(74, 79, 95),
-                    new Point(0, 0),
-                    new Point(1, 1)),
-                Stroke = new SolidColorBrush(Color.FromArgb(110, 28, 32, 42)),
-                StrokeThickness = 1.8
-            };
-            canvas.Children.Add(backBlade);
-
-            var frontBlade = new System.Windows.Shapes.Path
-            {
-                Data = Geometry.Parse("M 34,14 C 34,11 36,10 39,10 H 47 C 50,10 52,12 52,15 V 76 H 113 C 116,76 118,78 118,81 V 89 C 118,92 116,94 113,94 H 42 C 37,94 34,91 34,86 Z"),
-                Fill = new LinearGradientBrush(
-                    Colors.White,
-                    Color.FromRgb(200, 206, 224),
-                    new Point(0, 0),
-                    new Point(1, 1)),
-                Stroke = new SolidColorBrush(Color.FromArgb(120, 28, 32, 44)),
-                StrokeThickness = 2.0
-            };
-            canvas.Children.Add(frontBlade);
-
-            var centerDot = new Rectangle
-            {
-                Width = 13.5,
-                Height = 13.5,
-                RadiusX = 3.2,
-                RadiusY = 3.2,
-                Fill = Brushes.White,
-                Stroke = new SolidColorBrush(Color.FromArgb(120, 28, 32, 44)),
-                StrokeThickness = 1.8
-            };
-            Canvas.SetLeft(centerDot, 57.25);
-            Canvas.SetTop(centerDot, 57.25);
-            canvas.Children.Add(centerDot);
-
-            return new Viewbox { Width = size, Height = size, Child = canvas };
+                var logo = new Image
+                {
+                    Width = size,
+                    Height = size,
+                    Source = BitmapFrame.Create(stream, BitmapCreateOptions.None, BitmapCacheOption.OnLoad)
+                };
+                RenderOptions.SetBitmapScalingMode(logo, BitmapScalingMode.HighQuality);
+                return logo;
+            }
         }
 
         private static Button CreateCloseButton()
@@ -1684,8 +1547,12 @@ namespace LumeShotSetup
             long pOff, pLen;
             bool hasPayload = SetupEngine.TryFindPayload(selfExe, out pOff, out pLen);
             bool uninstallMode = hasUninstallFlag ||
-                                 exeName.IndexOf("uninstall", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                                 !hasPayload;
+                String.Equals(exeName, "Uninstall.exe", StringComparison.OrdinalIgnoreCase);
+            if (!hasPayload && !uninstallMode)
+            {
+                if (!silent) MessageBox.Show("安装包不完整，请重新下载。", "LumeShot", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return 1;
+            }
 
             if (silent)
             {

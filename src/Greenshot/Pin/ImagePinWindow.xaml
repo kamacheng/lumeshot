@@ -2,7 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:anno="clr-namespace:Greenshot.Annotation"
-        xmlns:capture="clr-namespace:Greenshot.Capturing.Controls"
+        xmlns:ocr="clr-namespace:Greenshot.Ocr"
         Title="LumeShot Pin"
         WindowStyle="None"
         AllowsTransparency="True"
@@ -20,17 +20,13 @@
         <!-- Always-on alpha=2 hit floor OUTSIDE animated visual layer so Win32 hit-testing never drops at t=0ms or 10% opacity -->
         <Border Background="#02000000" />
 
-        <Grid x:Name="OuterGrid" RenderTransformOrigin="0.5,0.5">
-            <Grid.RenderTransform>
-                <ScaleTransform x:Name="PinScale" ScaleX="1" ScaleY="1" />
-            </Grid.RenderTransform>
+        <Grid x:Name="OuterGrid">
             <!-- Dedicated sibling drop shadow (NEVER wraps the image or annotations so pixels stay 100% razor sharp) -->
             <Border x:Name="ShadowLayer"
                     Background="#A0000000"
-                    CornerRadius="0"
                     IsHitTestVisible="False">
                 <Border.Effect>
-                    <DropShadowEffect Color="#000000" BlurRadius="16" ShadowDepth="3" Opacity="0.46" Direction="270" />
+                    <DropShadowEffect Color="#161511" BlurRadius="12" ShadowDepth="3" Opacity="0.24" Direction="270" />
                 </Border.Effect>
             </Border>
 
@@ -47,18 +43,7 @@
                                            RenderOptions.BitmapScalingMode="HighQuality"
                                            TextOptions.TextFormattingMode="Ideal"
                                            TextOptions.TextRenderingMode="Grayscale" />
-                    <!-- Auto-detected interactive OCR overlay (matches screenshot T mode: auto-boxes all text lines, click line or drag words) -->
-                    <Canvas x:Name="OcrSelectOverlay"
-                            Visibility="Collapsed"
-                            Background="#01000000"
-                            Cursor="Cross"
-                            IsHitTestVisible="False"
-                            MouseLeftButtonDown="OnOcrOverlayMouseDown"
-                            MouseMove="OnOcrOverlayMouseMove"
-                            MouseLeftButtonUp="OnOcrOverlayMouseUp"
-                            MouseLeave="OnOcrOverlayMouseLeave">
-                        <capture:DrawingLayer x:Name="OcrBoxesLayer" IsHitTestVisible="False" />
-                    </Canvas>
+                    <ocr:OcrImageOverlay x:Name="OcrSelectOverlay" ClipToBounds="True" Cursor="Cross" Visibility="Collapsed"/>
                 </Grid>
             </Viewbox>
 
@@ -68,32 +53,32 @@
                     BorderThickness="1"
                     IsHitTestVisible="False" />
 
-            <!-- Distinct 1px dashed silver border when Mouse Click-Through is active (visually unmistakable!) -->
+            <!-- Use line style as well as colour to distinguish click-through. -->
             <Rectangle x:Name="ClickThroughRim"
-                       Stroke="#92FFFFFF"
+                       Stroke="#E6E93618"
                        StrokeThickness="1"
                        StrokeDashArray="4,3"
                        Visibility="Collapsed"
                        IsHitTestVisible="False" />
 
-            <!-- Instant corner smoked-obsidian micro-HUD for zoom / opacity / rotation feedback -->
+            <!-- Zoom, opacity and rotation feedback -->
             <Border x:Name="MicroHud"
                     HorizontalAlignment="Left"
                     VerticalAlignment="Top"
                     Margin="8,8,0,0"
                     Padding="7,3"
-                    CornerRadius="0"
-                    Background="#E4121318"
-                    BorderBrush="#42FFFFFF"
+                    Background="#FCFBF7"
+                    BorderBrush="#34141411"
                     BorderThickness="1"
                     Opacity="0"
                     IsHitTestVisible="False">
+                <Border.RenderTransform><TranslateTransform x:Name="HudOffset"/></Border.RenderTransform>
                 <TextBlock x:Name="MicroHudText"
-                           FontFamily="Cascadia Mono, Consolas, Segoe UI Variable Text, Microsoft YaHei UI"
-                           FontSize="11"
+                           FontFamily="Consolas, Segoe UI Variable Text, Microsoft YaHei UI"
+                           FontSize="12"
                            FontWeight="SemiBold"
                            Typography.NumeralAlignment="Tabular"
-                           Foreground="#F4FFFFFF" />
+                           Foreground="#141411" />
             </Border>
         </Grid>
         </Grid>

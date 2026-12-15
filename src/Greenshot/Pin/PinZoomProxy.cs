@@ -282,10 +282,10 @@ namespace Greenshot.Pin
             // 3. Crisp 1px optical rim matching ImagePinWindow's exact active/inactive/annotation/OCR border color
             DrawOpticalRim(dst, stride, padPx, imgW, imgH, rimArgb);
 
-            // 4. Optional crisp 1:1 smoked-obsidian MicroHud percentage badge at top-left (zero flicker on handoff!)
+            // 4. Keep the badge in sync with ImagePinWindow.MicroHud during the zoom handoff.
             if (!string.IsNullOrEmpty(hudText) && imgW >= (int)(66 * dpiScale) && imgH >= (int)(32 * dpiScale))
             {
-                DrawMicroHudBadge(winW, winH, padPx, dpiScale, hudText);
+                DrawMicroHudBadge(winX, winY, winW, winH, padPx, dpiScale, hudText);
             }
 
             // 5. Single atomic Win32 UpdateLayeredWindow: position + size + pixels in ONE DWM transaction!
@@ -596,7 +596,15 @@ namespace Greenshot.Pin
             }
         }
 
-        private void DrawMicroHudBadge(int winW, int winH, int pad, double dpiScale, string text)
+        // Both renderers anchor the HUD to the visible portion of the same monitor.
+        internal static Point GetHudOffset(int x, int y, int width, int height, int pad)
+        {
+            var center = new Point(x + width / 2, y + height / 2);
+            var work = System.Windows.Forms.Screen.FromPoint(center).WorkingArea;
+            return new Point(Math.Max(0, work.Left - x - pad), Math.Max(0, work.Top - y - pad));
+        }
+
+        private void DrawMicroHudBadge(int winX, int winY, int winW, int winH, int pad, double dpiScale, string text)
         {
             try
             {
@@ -606,27 +614,29 @@ namespace Greenshot.Pin
                 g.CompositingQuality = CompositingQuality.HighSpeed;
                 g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
 
-                float fontSizePx = (float)(11.0 * dpiScale);
+                float fontSizePx = (float)(12.0 * dpiScale);
                 using var font = new Font("Consolas", fontSizePx, FontStyle.Bold, GraphicsUnit.Pixel);
                 var measured = g.MeasureString(text, font, 200, StringFormat.GenericTypographic);
 
                 int padX = (int)Math.Round(7.0 * dpiScale);
                 int padY = (int)Math.Round(3.0 * dpiScale);
-                int bx = pad + (int)Math.Round(8.0 * dpiScale);
-                int by = pad + (int)Math.Round(8.0 * dpiScale);
+                var offset = GetHudOffset(winX, winY, winW, winH, pad);
+                int bx = pad + offset.X + (int)Math.Round(8.0 * dpiScale);
+                int by = pad + offset.Y + (int)Math.Round(8.0 * dpiScale);
                 int bw = (int)Math.Ceiling(measured.Width) + padX * 2;
                 int bh = (int)Math.Ceiling(measured.Height) + padY * 2;
                 if (bx + bw >= winW - pad || by + bh >= winH - pad) return;
 
-                using (var bg = new SolidBrush(Color.FromArgb(0xE4, 0x12, 0x13, 0x18)))
+                var badge = new Rectangle(bx, by, bw, bh);
+                using (var bg = new SolidBrush(Color.FromArgb(0xFF, 0xFC, 0xFB, 0xF7)))
                 {
-                    g.FillRectangle(bg, bx, by, bw, bh);
+                    g.FillRectangle(bg, badge);
                 }
-                using (var pen = new Pen(Color.FromArgb(0x42, 0xFF, 0xFF, 0xFF), 1f))
+                using (var pen = new Pen(Color.FromArgb(0x34, 0x14, 0x14, 0x11), 1f))
                 {
                     g.DrawRectangle(pen, bx, by, bw - 1, bh - 1);
                 }
-                using (var fg = new SolidBrush(Color.FromArgb(0xF4, 0xFF, 0xFF, 0xFF)))
+                using (var fg = new SolidBrush(Color.FromArgb(0xFF, 0x14, 0x14, 0x11)))
                 {
                     g.DrawString(text, font, fg, bx + padX, by + padY, StringFormat.GenericTypographic);
                 }

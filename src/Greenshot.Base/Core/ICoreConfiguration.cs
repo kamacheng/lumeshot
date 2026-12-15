@@ -559,16 +559,11 @@ namespace Greenshot.Base.Core
         [DefaultValue("16,16")]
         NativeSize IconSize { get; set; }
 
-        [Description("The colors of LumeShot's windows and menus: Dark (default), Light or System.")]
-        [DefaultValue("Dark")]
+        [Description("LumeShot uses a light Porcelain palette unless Windows high contrast is active.")]
+        [DefaultValue("Light")]
         UiTheme Theme { get; set; }
 
-        [Description("Plain Frame frosted-glass translucency strength (0 = matte obsidian, 100 = airy crystal glass).")]
-        [DefaultValue(35)]
-        [Range(0, 100, ErrorMessage = "FrostStrength must be between 0 and 100.")]
-        int FrostStrength { get; set; }
-
-        [Description("Show minimal pure-text Cinema OSD feedback at the corner of the active monitor.")]
+        [Description("Show Cinema OSD feedback at the corner of the active monitor.")]
         [DefaultValue(true)]
         bool ShowCinemaOsd { get; set; }
 

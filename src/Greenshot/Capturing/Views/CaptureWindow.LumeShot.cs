@@ -50,18 +50,18 @@ namespace Greenshot.Capturing.Views
 
         static CaptureWindow()
         {
-            EditBorderOuterPen = new Pen(new SolidColorBrush(Color.FromArgb(0x90, 0x00, 0x00, 0x00)), 1.0);
+            EditBorderOuterPen = new Pen(new SolidColorBrush(Color.FromArgb(0x44, 0x14, 0x14, 0x11)), 1.0);
             EditBorderOuterPen.Freeze();
-            EditBorderInnerPen = new Pen(new SolidColorBrush(Color.FromArgb(0xEC, 0xFF, 0xFF, 0xFF)), 1.2);
+            EditBorderInnerPen = new Pen(Brushes.White, 1.0);
             EditBorderInnerPen.Freeze();
-            EditHandleStrokePen = new Pen(new SolidColorBrush(Color.FromArgb(0xD8, 0x10, 0x10, 0x14)), 1.4);
+            EditHandleStrokePen = new Pen(new SolidColorBrush(Color.FromArgb(0x97, 0x26, 0x29, 0x27)), 1.0);
             EditHandleStrokePen.Freeze();
         }
 
         // Color picker state
         private readonly byte[] _pixelReadBuffer = new byte[4];
         private ColorFormatMode _colorFormatMode = ColorFormatMode.Hex;
-        private Color _currentPickedColor = Colors.Black;
+        private ColorFormatMode? _displayedFormat;
         private bool _shiftPressedIdle;
         private int _regionHistoryCursor = -1;
 
@@ -100,6 +100,11 @@ namespace Greenshot.Capturing.Views
             if (_closed || _finishing)
             {
                 return false;
+            }
+            if (ReviewingRegion)
+            {
+                ConfirmCaptureOcrPinText(null);
+                return true;
             }
             if (_isEditingSelection)
             {
@@ -153,7 +158,7 @@ namespace Greenshot.Capturing.Views
             ToolbarHost.CopyRequested += () => ConfirmEdit(CaptureConfirmAction.Copy);
             ToolbarHost.SaveRequested += () => ConfirmEdit(CaptureConfirmAction.Save);
             ToolbarHost.PinRequested += () => ConfirmEdit(CaptureConfirmAction.Pin);
-            ToolbarHost.OcrRequested += () => ConfirmEdit(CaptureConfirmAction.Ocr);
+            ToolbarHost.OcrRequested += StartRegionReview;
             ToolbarHost.CancelRequested += Cancel;
             ToolbarHost.LayoutMetricsChanged += () =>
             {
@@ -163,22 +168,24 @@ namespace Greenshot.Capturing.Views
                 }
             };
 
-            OcrToolbarHost.SelectAllRequested += () => (_activeTool as TextCaptureTool)?.Model.ToggleSelectAll();
+            RegionWords.QuickCopy += ConfirmCaptureOcrCopy;
+            RegionWords.Model.SelectionChanged += OnRegionSelectionChanged;
+            OcrToolbarHost.SelectAllRequested += () => CaptureWords?.ToggleSelectAll();
             OcrToolbarHost.EditToggleRequested += ToggleCaptureOcrEditor;
             OcrToolbarHost.EditorStateChanged += open =>
             {
                 SetCaptureImeEnabled(open);
-                if (!open && _activeTool is TextCaptureTool && !_closed)
+                if (!open && CaptureWords != null && !_closed)
                 {
                     Focus();
                 }
             };
             OcrToolbarHost.CopyRequested += ConfirmCaptureOcrCopy;
             OcrToolbarHost.PinTextRequested += ConfirmCaptureOcrPinText;
-            OcrToolbarHost.CloseRequested += Cancel;
+            OcrToolbarHost.CloseRequested += LeaveOcr;
             OcrToolbarHost.LayoutMetricsChanged += () =>
             {
-                if (_activeTool is TextCaptureTool)
+                if (CaptureWords != null)
                 {
                     PositionCaptureOcrToolbar();
                 }
@@ -196,7 +203,7 @@ namespace Greenshot.Capturing.Views
             var scaleTransform = new ScaleTransform(s, s);
             scaleTransform.Freeze();
 
-            ColorPickerBadge.LayoutTransform = scaleTransform;
+            ColorPickerBadge.LayoutTransform = ColorHint.LayoutTransform = scaleTransform;
             EditSizePill.LayoutTransform = scaleTransform;
             ToolbarHost.LayoutTransform = scaleTransform;
             OcrToolbarHost.LayoutTransform = scaleTransform;
@@ -206,7 +213,11 @@ namespace Greenshot.Capturing.Views
             {
                 UpdateColorPickerBadgeLayout(_zoomSize);
             }
-            if (_isEditingSelection)
+            if (ReviewingRegion)
+            {
+                PositionCaptureOcrToolbar();
+            }
+            else if (_isEditingSelection)
             {
                 UpdateEditSelectionVisuals(refreshObfuscateSource: false);
             }
@@ -231,8 +242,9 @@ namespace Greenshot.Capturing.Views
             {
                 ActiveEditingInstance = null;
             }
+            RegionWords.CancelRead();
             UnwireTextCaptureTool();
-            OcrToolbarHost.CloseEditor();
+            OcrToolbarHost.ResetEditor();
             OcrToolbarHost.Visibility = Visibility.Collapsed;
             AnnotationHost.InlineTextStateChanged -= SetCaptureImeEnabled;
             ToolbarHost.DetachCanvas();
@@ -262,11 +274,17 @@ namespace Greenshot.Capturing.Views
             }
 
             Color c = ReadCursorPixelColorFast();
-            _currentPickedColor = c;
-
-            ColorSwatchBorder.Background = new SolidColorBrush(c);
+            if (ColorSwatchBorder.Background is SolidColorBrush current && !current.IsFrozen)
+            {
+                if (current.Color == c && _displayedFormat == _colorFormatMode) return;
+                current.Color = c;
+            }
+            else
+            {
+                ColorSwatchBorder.Background = new SolidColorBrush(c);
+            }
+            _displayedFormat = _colorFormatMode;
             ColorValueText.Text = ColorPickerFormatter.Format(c, _colorFormatMode);
-            ColorModeText.Text = ColorPickerFormatter.ModeTag(_colorFormatMode);
         }
 
         private Color ReadCursorPixelColorFast()
@@ -308,22 +326,31 @@ namespace Greenshot.Capturing.Views
         {
             ColorPickerBadge.Visibility = Visibility.Visible;
             UpdateColorPicker();
-            UpdateColorPickerBadgeLayout(zoomSize);
-
-            double gap = Math.Round(6.0 * _dpiScale);
-            int badgeW = (int)Math.Ceiling(ColorPickerBadge.DesiredSize.Width);
-            int badgeH = (int)Math.Ceiling(ColorPickerBadge.DesiredSize.Height);
-            return new NativeSize(Math.Max(zoomSize, badgeW), zoomSize + (int)gap + badgeH);
+            // Width is fixed per format so a change from one to three digits cannot move the lens.
+            return new NativeSize(zoomSize, zoomSize + (int)Math.Ceiling(30 * _dpiScale));
         }
 
         private void UpdateColorPickerBadgeLayout(int zoomSize)
         {
-            ColorPickerBadge.Measure(new System.Windows.Size(double.PositiveInfinity, double.PositiveInfinity));
-            double gap = Math.Round(6.0 * _dpiScale);
-            double badgeW = ColorPickerBadge.DesiredSize.Width;
-            double offsetX = Math.Max(0, (zoomSize - badgeW) / 2.0);
-            Canvas.SetLeft(ColorPickerBadge, offsetX);
-            Canvas.SetTop(ColorPickerBadge, zoomSize + gap);
+            ColorPickerBadge.Width = zoomSize / Math.Max(0.5, _dpiScale);
+            Canvas.SetTop(ColorPickerBadge, zoomSize);
+        }
+
+        private void UpdateColorHint(NativeRect screen)
+        {
+            var inset = Math.Round(20 * _dpiScale);
+            var top = screen.Bottom - Math.Round(52 * _dpiScale);
+            var left = screen.Left + inset;
+            // Let the user pick pixels all the way to the bottom left without sampling the hint.
+            if (_isEditingSelection || _activeTool is TextCaptureTool ||
+                _cursorPos.X < left + 240 * _dpiScale && _cursorPos.Y > top - inset)
+            {
+                ColorHint.Visibility = Visibility.Collapsed;
+                return;
+            }
+            if (Canvas.GetLeft(ColorHint) != left) Canvas.SetLeft(ColorHint, left);
+            if (Canvas.GetTop(ColorHint) != top) Canvas.SetTop(ColorHint, top);
+            ColorHint.Visibility = Visibility.Visible;
         }
 
         private void CopyCurrentColorAndClose()
@@ -389,11 +416,7 @@ namespace Greenshot.Capturing.Views
             if (_shiftPressedIdle && !_isEditingSelection && !_toolMouseDown)
             {
                 _colorFormatMode = ColorPickerFormatter.Next(_colorFormatMode);
-                UpdateColorPicker();
-                if (_zoomSize > 0)
-                {
-                    UpdateColorPickerBadgeLayout(_zoomSize);
-                }
+                if (_zoomerShown) UpdateZoomer();
             }
             _shiftPressedIdle = false;
         }
@@ -447,7 +470,7 @@ namespace Greenshot.Capturing.Views
             SelectionPath.Visibility = Visibility.Collapsed;
             LabelLayer.Clear();
             UpdateCrosshair(false);
-            Zoomer.Visibility = Visibility.Collapsed;
+            Zoomer.Visibility = ColorHint.Visibility = Visibility.Collapsed;
             PanelHost.Visibility = Visibility.Collapsed;
             FeatureLayer.Visibility = Visibility.Collapsed;
             ToolLayer.Visibility = Visibility.Collapsed;
@@ -462,7 +485,7 @@ namespace Greenshot.Capturing.Views
             EditSizePill.Visibility = Visibility.Visible;
             AnnotationHost.Visibility = Visibility.Visible;
             ToolbarHost.Visibility = Visibility.Visible;
-            OcrToolbarHost.CloseEditor();
+            OcrToolbarHost.ResetEditor();
             OcrToolbarHost.Visibility = Visibility.Collapsed;
 
             AnnotationHost.ClearAll();
@@ -534,36 +557,35 @@ namespace Greenshot.Capturing.Views
             AnnotationHost.CommitInlineText();
 
             _captureRect = _editSelectionRect;
-            CaptureRegionHistory.Record(new NativeRect(
-                _screenBounds.X + _editSelectionRect.X,
-                _screenBounds.Y + _editSelectionRect.Y,
-                _editSelectionRect.Width,
-                _editSelectionRect.Height));
-            ConfirmAction = action;
             var items = AnnotationHost.CloneItems();
-            Annotations = items;
-
-            if (items.Count > 0 && _capture?.Image is Bitmap fullBmp)
+            AnnotatedBitmap?.Dispose();
+            AnnotatedBitmap = null;
+            if (items.Count > 0)
             {
+                // An unsuccessful merge must never turn a redacted capture into an export of its source.
                 try
                 {
-                    using var cropped = CropBitmapSafe(fullBmp, _editSelectionRect);
-                    if (cropped != null)
+                    if (_capture?.Image is Bitmap fullBmp)
                     {
-                        AnnotatedBitmap?.Dispose();
-                        AnnotatedBitmap = AnnotationRenderer.RenderMergedBitmap(cropped, items);
+                        AnnotatedBitmap = CropBitmapSafe(fullBmp, _editSelectionRect);
+                        if (AnnotatedBitmap != null) AnnotationHost.MergeInto(AnnotatedBitmap, items);
                     }
                 }
                 catch (Exception ex)
                 {
-                    Log.Error("Failed to render merged annotated bitmap", ex);
+                    AnnotatedBitmap?.Dispose();
+                    AnnotatedBitmap = null;
+                    Log.Error("Could not render annotations", ex);
+                }
+
+                if (AnnotatedBitmap == null)
+                {
+                    CinemaOsdWindow.ShowMessage("标注合成失败，选区已保留，请重试", isError: true);
+                    return;
                 }
             }
-            else
-            {
-                AnnotatedBitmap?.Dispose();
-                AnnotatedBitmap = null;
-            }
+            Annotations = items;
+            ConfirmAction = action;
 
             // Kick off PNG+DIB clipboard encoding on the ThreadPool right now so it runs in parallel with WPF HWND teardown
             if (PreEncodedClipboardTask != null)
@@ -578,7 +600,7 @@ namespace Greenshot.Capturing.Views
                 {
                     if (AnnotatedBitmap != null)
                     {
-                        copyBmp = (Bitmap)ImageHelper.Clone(AnnotatedBitmap);
+                        copyBmp = (Bitmap)AnnotatedBitmap.Clone();
                     }
                     else if (_capture?.Image is Bitmap fullSrc)
                     {
@@ -618,7 +640,7 @@ namespace Greenshot.Capturing.Views
             DimmingPath.Data = maskGeo;
 
             // 2. Crisp selection border (1px outside selection) + 8 resize handles
-            double handleR = 4.6 * _dpiScale;
+            double handleR = Math.Max(3, Math.Round(3.0 * _dpiScale));
             var selRect = new Rect(r.X, r.Y, r.Width, r.Height);
             using (var dc = EditChromeLayer.Open())
             {
@@ -627,26 +649,14 @@ namespace Greenshot.Capturing.Views
 
                 foreach (var pt in AnnotationRenderer.GetEightHandles(selRect))
                 {
-                    dc.DrawEllipse(Brushes.White, EditHandleStrokePen, pt, handleR, handleR);
+                    dc.DrawRectangle(Brushes.White, EditHandleStrokePen, new Rect(
+                        Math.Round(pt.X) - handleR + 0.5, Math.Round(pt.Y) - handleR + 0.5, 2 * handleR - 1, 2 * handleR - 1));
                 }
             }
 
             // 3. Dimension badge anchored above selection top-left
             EditSizeText.Text = string.Format(CultureInfo.InvariantCulture, "{0} × {1}", r.Width, r.Height);
             EditSizePill.Measure(new System.Windows.Size(double.PositiveInfinity, double.PositiveInfinity));
-            var mon = GetMonitorBoundsForRect(r);
-            double pillW = EditSizePill.DesiredSize.Width;
-            double pillH = EditSizePill.DesiredSize.Height;
-            double pillGap = Math.Round(6.0 * _dpiScale);
-            double pillX = Math.Max(mon.Left + pillGap, Math.Min(mon.Right - pillW - pillGap, r.X));
-            double pillY = r.Y - pillH - pillGap;
-            if (pillY < mon.Top + pillGap)
-            {
-                pillY = r.Y + pillGap;
-            }
-            Canvas.SetLeft(EditSizePill, pillX);
-            Canvas.SetTop(EditSizePill, pillY);
-
             // 4. Position & size AnnotationCanvas exactly 1:1 over selection
             Canvas.SetLeft(AnnotationHost, r.X);
             Canvas.SetTop(AnnotationHost, r.Y);
@@ -668,46 +678,17 @@ namespace Greenshot.Capturing.Views
             if (r.Width <= 0 || r.Height <= 0) return;
 
             var mon = GetMonitorBoundsForRect(r);
-            double gap = Math.Round(10.0 * _dpiScale);
-            double edgeMargin = Math.Round(8.0 * _dpiScale);
+            double s = Math.Max(0.5, _dpiScale);
+            var selection = new Rect((r.X - mon.Left) / s, (r.Y - mon.Top) / s, r.Width / s, r.Height / s);
+            var monitor = new System.Windows.Size(mon.Width / s, mon.Height / s);
+            var layout = ToolbarHost.ArrangeForCapture(selection, monitor);
+            Canvas.SetLeft(ToolbarHost, mon.Left);
+            Canvas.SetTop(ToolbarHost, mon.Top);
 
-            // Reserve vertical room for expanded property sub-bar so toolbar doesn't jump vertically when clicking tools
-            double mainH = Math.Round(40.0 * _dpiScale);
-            double propReserveH = Math.Round(42.0 * _dpiScale);
-            double fullMaxH = mainH + propReserveH;
-
-            bool fitsBelow = r.Bottom + gap + fullMaxH <= mon.Bottom - edgeMargin;
-            bool fitsAbove = r.Top - gap - fullMaxH >= mon.Top + edgeMargin;
-
-            ToolbarHost.ExpandUpward = !fitsBelow;
-            ToolbarHost.Measure(new System.Windows.Size(double.PositiveInfinity, double.PositiveInfinity));
-            double tbW = ToolbarHost.DesiredSize.Width;
-            double tbH = ToolbarHost.DesiredSize.Height;
-
-            double x = r.Right - tbW;
-            x = Math.Max(mon.Left + edgeMargin, Math.Min(mon.Right - edgeMargin - tbW, x));
-
-            double y;
-            if (fitsBelow)
-            {
-                y = r.Bottom + gap;
-            }
-            else if (fitsAbove)
-            {
-                y = r.Top - gap - tbH;
-            }
-            else
-            {
-                // Fullscreen / large selection: dock cleanly inside bottom-right
-                y = Math.Min(r.Bottom, mon.Bottom) - gap - tbH;
-            }
-
-            y = Math.Max(mon.Top + edgeMargin, Math.Min(mon.Bottom - edgeMargin - tbH, y));
-            double finalX = Math.Round(x);
-            double finalY = Math.Round(y);
-            Canvas.SetLeft(ToolbarHost, finalX);
-            Canvas.SetTop(ToolbarHost, finalY);
-            ToolbarHost.UpdateGlassBackdrop(_screenImage, finalX, finalY, _dpiScale, Conf.FrostStrength);
+            var badge = layout.PlaceBadge(selection, monitor,
+                new System.Windows.Size(EditSizePill.DesiredSize.Width / s, EditSizePill.DesiredSize.Height / s));
+            Canvas.SetLeft(EditSizePill, mon.Left + Math.Round(badge.X * s));
+            Canvas.SetTop(EditSizePill, mon.Top + Math.Round(badge.Y * s));
         }
 
         private NativeRect GetMonitorBoundsForRect(NativeRect rect)
@@ -819,7 +800,7 @@ namespace Greenshot.Capturing.Views
 
         private void OnLumeShotPreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
         {
-            if (!_isEditingSelection) return;
+            if (!_isEditingSelection || ReviewingRegion) return;
 
             var src = e.OriginalSource as DependencyObject;
             if (IsWithinElement(src, ToolbarHost))
@@ -862,7 +843,7 @@ namespace Greenshot.Capturing.Views
 
         private void HandleEditModeBubbledLeftDown(MouseButtonEventArgs e)
         {
-            if (!_isEditingSelection) return;
+            if (!_isEditingSelection || ReviewingRegion) return;
             if (IsWithinElement(e.OriginalSource as DependencyObject, ToolbarHost)) return;
 
             Point rootPt = e.GetPosition(Root);
@@ -888,7 +869,7 @@ namespace Greenshot.Capturing.Views
 
         private void OnLumeShotPreviewMouseMove(object sender, MouseEventArgs e)
         {
-            if (!_isEditingSelection) return;
+            if (!_isEditingSelection || ReviewingRegion) return;
 
             Point rootPt = e.GetPosition(Root);
 
@@ -1016,9 +997,9 @@ namespace Greenshot.Capturing.Views
 
             e.Handled = true;
 
-            if (!_isEditingSelection)
+            if (!_isEditingSelection || ReviewingRegion)
             {
-                if (_activeTool is TextCaptureTool)
+                if (CaptureWords != null)
                 {
                     HandleCaptureOcrProgressiveUndo();
                     return;
@@ -1028,7 +1009,8 @@ namespace Greenshot.Capturing.Views
                 return;
             }
 
-            // Progressive right-click undo: text edit -> deselect item -> reset tool -> re-select region
+            // Back out one interaction at a time. A right click on a tool is handled by the strip.
+            if (ToolbarHost.CloseOptions()) return;
             if (AnnotationHost.IsEditingText)
             {
                 AnnotationHost.CommitInlineText();
@@ -1049,6 +1031,7 @@ namespace Greenshot.Capturing.Views
 
         private bool HandleEditModeKeyDown(Key key, ModifierKeys modifiers)
         {
+            if (ReviewingRegion) return HandleOcrModeKeyDown(key, modifiers) ?? true;
             if (AnnotationHost.IsEditingText)
             {
                 // Let the inline TextBox and Chinese IME receive every keystroke unhindered
@@ -1063,6 +1046,9 @@ namespace Greenshot.Capturing.Views
             {
                 switch (key)
                 {
+                    case Key.T:
+                        ConfirmEdit(CaptureConfirmAction.Ocr);
+                        return true;
                     case Key.C:
                         ConfirmEdit(CaptureConfirmAction.Copy);
                         return true;
@@ -1083,11 +1069,20 @@ namespace Greenshot.Capturing.Views
             {
                 switch (key)
                 {
+                    case Key.Tab when modifiers == ModifierKeys.None:
+                        bool hide = ToolbarHost.Visibility == Visibility.Visible;
+                        ToolbarHost.Visibility = EditSizePill.Visibility = hide ? Visibility.Hidden : Visibility.Visible;
+                        if (!hide)
+                        {
+                            PositionEditToolbar();
+                            ToolbarHost.PlayRevealAnimation();
+                        }
+                        return true;
                     case Key.R:
                         CycleRecentCaptureRegion();
                         return true;
                     case Key.T:
-                        ConfirmEdit(CaptureConfirmAction.Ocr);
+                        StartRegionReview();
                         return true;
                     case Key.Enter:
                         ConfirmEdit(CaptureConfirmAction.Copy);
@@ -1100,6 +1095,7 @@ namespace Greenshot.Capturing.Views
                         AnnotationHost.DeleteSelected();
                         return true;
                     case Key.Escape:
+                        if (ToolbarHost.CloseOptions()) return true;
                         if (AnnotationHost.SelectedItem != null)
                         {
                             AnnotationHost.ClearSelection();
@@ -1115,14 +1111,14 @@ namespace Greenshot.Capturing.Views
                         return true;
 
                     // Quick tool switching 1..8
-                    case Key.D1: ToggleTool(AnnotationToolKind.Rectangle); return true;
-                    case Key.D2: ToggleTool(AnnotationToolKind.Ellipse); return true;
-                    case Key.D3: ToggleTool(AnnotationToolKind.Arrow); return true;
-                    case Key.D4: ToggleTool(AnnotationToolKind.Line); return true;
-                    case Key.D5: ToggleTool(AnnotationToolKind.Freehand); return true;
-                    case Key.D6: ToggleTool(AnnotationToolKind.Obfuscate); return true;
-                    case Key.D7: ToggleTool(AnnotationToolKind.Text); return true;
-                    case Key.D8: ToggleTool(AnnotationToolKind.StepNumber); return true;
+                    case Key.D1: ToolbarHost.ChooseTool(AnnotationToolKind.Rectangle); return true;
+                    case Key.D2: ToolbarHost.ChooseTool(AnnotationToolKind.Ellipse); return true;
+                    case Key.D3: ToolbarHost.ChooseTool(AnnotationToolKind.Arrow); return true;
+                    case Key.D4: ToolbarHost.ChooseTool(AnnotationToolKind.Line); return true;
+                    case Key.D5: ToolbarHost.ChooseTool(AnnotationToolKind.Freehand); return true;
+                    case Key.D6: ToolbarHost.ChooseTool(AnnotationToolKind.Obfuscate); return true;
+                    case Key.D7: ToolbarHost.ChooseTool(AnnotationToolKind.Text); return true;
+                    case Key.D8: ToolbarHost.ChooseTool(AnnotationToolKind.StepNumber); return true;
 
                     // 1px selection nudging (Arrows / WASD), Shift+Arrows/WASD for 1px resize
                     case Key.Left:
@@ -1186,11 +1182,6 @@ namespace Greenshot.Capturing.Views
 
             CinemaOsdWindow.ShowMessage($"历史选区 ({_regionHistoryCursor + 1}/{history.Count}) · {localRect.Width} × {localRect.Height}", 1400);
             return true;
-        }
-
-        private void ToggleTool(AnnotationToolKind tool)
-        {
-            AnnotationHost.ActiveTool = AnnotationHost.ActiveTool == tool ? AnnotationToolKind.Select : tool;
         }
 
         private void NudgeEditSelection(int dx, int dy, bool resizeEdge)
@@ -1260,10 +1251,7 @@ namespace Greenshot.Capturing.Views
             }
             else
             {
-                if (OcrToolbarHost.IsEditorOpen)
-                {
-                    OcrToolbarHost.CloseEditor();
-                }
+                OcrToolbarHost.ResetEditor();
                 OcrToolbarHost.Visibility = Visibility.Collapsed;
             }
         }
@@ -1297,8 +1285,21 @@ namespace Greenshot.Capturing.Views
         private void PositionCaptureOcrToolbar()
         {
             if (OcrToolbarHost.Visibility != Visibility.Visible) return;
-            OcrToolbarHost.Measure(new System.Windows.Size(double.PositiveInfinity, double.PositiveInfinity));
+            if (ReviewingRegion)
+            {
+                var region = _editSelectionRect;
+                var screen = GetMonitorBoundsForRect(region);
+                double scale = Math.Max(0.5, _dpiScale);
+                var bounds = new Rect((region.Left - screen.Left) / scale, (region.Top - screen.Top) / scale,
+                    region.Width / scale, region.Height / scale);
+                var origin = OcrToolbarHost.PlaceBeside(bounds, new System.Windows.Size(screen.Width / scale, screen.Height / scale));
+                Canvas.SetLeft(OcrToolbarHost, screen.Left + Math.Round(origin.X * scale));
+                Canvas.SetTop(OcrToolbarHost, screen.Top + Math.Round(origin.Y * scale));
+                return;
+            }
             var mon = GetMonitorBounds();
+            OcrToolbarHost.MaxWidth = Math.Max(1, mon.Width / _dpiScale - 20);
+            OcrToolbarHost.Measure(new System.Windows.Size(double.PositiveInfinity, double.PositiveInfinity));
             double margin = Math.Round(24.0 * _dpiScale);
             double edge = Math.Round(10.0 * _dpiScale);
             double tbW = OcrToolbarHost.DesiredSize.Width;
@@ -1313,14 +1314,14 @@ namespace Greenshot.Capturing.Views
 
         private void ToggleCaptureOcrEditor()
         {
-            if (_activeTool is not TextCaptureTool textTool || textTool.Model.LineCount == 0) return;
+            if (CaptureWords?.LineCount is not > 0) return;
             if (OcrToolbarHost.IsEditorOpen)
             {
                 OcrToolbarHost.CloseEditor();
             }
             else
             {
-                OcrToolbarHost.OpenEditor(textTool.Model.BuildSelectedText(fallbackToAllIfEmpty: true));
+                OcrToolbarHost.OpenEditor(CaptureWords.BuildSelectedText(fallbackToAllIfEmpty: true));
             }
         }
 
@@ -1331,24 +1332,24 @@ namespace Greenshot.Capturing.Views
                 OcrToolbarHost.CloseEditor();
                 return;
             }
-            if (_activeTool is TextCaptureTool textTool && textTool.Model.HasSelection)
+            if (CaptureWords?.HasSelection == true)
             {
-                textTool.Model.ClearSelection();
+                CaptureWords.ClearSelection();
                 return;
             }
-            Cancel();
+            LeaveOcr();
         }
 
         internal void ConfirmCaptureOcrCopy(string editorTextOverride)
         {
-            if (_closed || _finishing || _activeTool is not TextCaptureTool textTool)
+            if (_closed || _finishing || CaptureWords?.LineCount is not > 0)
             {
                 return;
             }
 
             string text = editorTextOverride
                 ?? OcrToolbarHost.GetActiveEditorTextOrNull()
-                ?? textTool.Model.BuildSelectedText(fallbackToAllIfEmpty: true);
+                ?? CaptureWords.BuildSelectedText(fallbackToAllIfEmpty: true);
 
             if (string.IsNullOrWhiteSpace(text))
             {
@@ -1359,21 +1360,21 @@ namespace Greenshot.Capturing.Views
             OcrToolbarHost.CloseEditor();
             PreExtractedOcrText = text;
             ConfirmAction = CaptureConfirmAction.Ocr;
-            _captureRect = textTool.GetSelectionBoundsOrFallback();
+            _captureRect = ReviewingRegion ? _editSelectionRect : ((TextCaptureTool)_activeTool).GetSelectionBoundsOrFallback();
             _usedCaptureMode = CaptureMode.Text;
             Finish(true);
         }
 
         internal void ConfirmCaptureOcrPinText(string editorTextOverride)
         {
-            if (_closed || _finishing || _activeTool is not TextCaptureTool textTool)
+            if (_closed || _finishing || CaptureWords?.LineCount is not > 0)
             {
                 return;
             }
 
             string text = editorTextOverride
                 ?? OcrToolbarHost.GetActiveEditorTextOrNull()
-                ?? textTool.Model.BuildSelectedText(fallbackToAllIfEmpty: true);
+                ?? CaptureWords.BuildSelectedText(fallbackToAllIfEmpty: true);
 
             if (string.IsNullOrWhiteSpace(text))
             {
@@ -1415,14 +1416,12 @@ namespace Greenshot.Capturing.Views
                 return false;
             }
 
-            if (_activeTool is not TextCaptureTool textTool)
-            {
-                return null;
-            }
+            if (CaptureWords == null) return null;
 
             if (key is Key.LeftShift or Key.RightShift)
             {
-                if (textTool.IsDragging)
+                if (ReviewingRegion) RegionWords.InvalidateVisual();
+                else if (_activeTool is TextCaptureTool { IsDragging: true })
                 {
                     RedrawForeground();
                 }
@@ -1437,7 +1436,7 @@ namespace Greenshot.Capturing.Views
                 switch (key)
                 {
                     case Key.A:
-                        textTool.Model.ToggleSelectAll();
+                        if (CaptureWords.LineCount > 0) CaptureWords.ToggleSelectAll();
                         return true;
                     case Key.C:
                         ConfirmCaptureOcrCopy(null);
@@ -1462,7 +1461,8 @@ namespace Greenshot.Capturing.Views
                         HandleCaptureOcrProgressiveUndo();
                         return true;
                     case Key.T:
-                        SwitchTool(_regionTool);
+                        if (ReviewingRegion) LeaveOcr();
+                        else SwitchTool(_regionTool);
                         return true;
                 }
             }

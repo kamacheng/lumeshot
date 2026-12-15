@@ -37,7 +37,7 @@ namespace Greenshot.Base.Core
     /// Default <see cref="IClipboardService"/>, on Dapplo.Windows.Clipboard: the clipboard is used on the calling thread,
     /// waiting for a clipboard which is in use happens asynchronously (<see cref="ClipboardAccessOptions"/>).
     /// Encoding happens before the clipboard is opened, decoding after it was closed.
-    /// The UI dispatcher is only used to read virtual files (e.g. Outlook attachments), which needs OLE on the UI thread.
+    /// The UI dispatcher identifies calls needing background encoding. Virtual files use OLE on the UI thread.
     /// </summary>
     public sealed class ClipboardService : IClipboardService
     {
@@ -85,11 +85,17 @@ namespace Greenshot.Base.Core
         /// <inheritdoc />
         public async Task SetImageAsync(Image image, IEnumerable<ClipboardFormat> formats = null, string text = null, int? pngCompressionLevel = null, CancellationToken cancellationToken = default)
         {
-            // Encoding the formats is CPU work: done here, before the clipboard is opened
-            using var content = ClipboardHelper.CreateContent(image, formats, text, pngCompressionLevel);
+            cancellationToken.ThrowIfCancellationRequested();
+            // A completed RenderAsync can continue on the dispatcher. The caller retains the image lease
+            // through this await. Keep all encoding outside the native clipboard session.
+            ClipboardHelper.ClipboardContent Encode() => ClipboardHelper.CreateContent(image, formats, text, pngCompressionLevel);
+#pragma warning disable RS0030 // CPU-bound PNG encoding for synchronous UI exports. Worker callers need no extra hop.
+            using var content = _ui.CheckAccess() ? await Task.Run(Encode, cancellationToken).ConfigureAwait(false) : Encode();
+#pragma warning restore RS0030
+            cancellationToken.ThrowIfCancellationRequested();
             if (!content.HasData)
             {
-                return;
+                throw new InvalidOperationException("No image data was encoded for the clipboard.");
             }
 
             await ClipboardHelper.SetClipboardDataAsync(content.Contents, AccessOptions, cancellationToken).ConfigureAwait(false);

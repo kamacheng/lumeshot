@@ -136,7 +136,7 @@ namespace Greenshot.Annotation
         public Point End { get; set; }
         public List<Point> Points { get; set; } = new List<Point>();
 
-        public Color StrokeColor { get; set; } = Color.FromRgb(0xFF, 0x3B, 0x30);
+        public Color StrokeColor { get; set; } = Color.FromRgb(0xEF, 0x35, 0x1C);
         public double StrokeThickness { get; set; } = 3.5;
 
         public ObfuscateMode ObfuscateStyle { get; set; } = ObfuscateMode.Mosaic;
@@ -235,12 +235,9 @@ namespace Greenshot.Annotation
             };
         }
 
-        public double GetObfuscateBrushWidth()
-        {
-            if (ObfuscateStrength <= 10) return 18.0;
-            if (ObfuscateStrength <= 16) return 30.0;
-            return 48.0;
-        }
+        public double GetObfuscateBrushWidth() => BrushWidth(ObfuscateStrength);
+
+        internal static double BrushWidth(int strength) => strength <= 10 ? 18.0 : strength <= 16 ? 30.0 : 48.0;
 
         public static List<AnnotationItem> CloneList(IEnumerable<AnnotationItem> items)
         {
@@ -254,9 +251,12 @@ namespace Greenshot.Annotation
     public static class AnnotationPreferences
     {
         private static readonly object SyncLock = new object();
+        private static readonly object WriteLock = new object();
+        private static readonly System.Threading.Timer SaveDelay = new System.Threading.Timer(_ => Flush());
+        private static bool _pendingSave;
         private static bool _loaded;
 
-        public static Color Color { get; private set; } = Color.FromRgb(0xFF, 0x3B, 0x30);
+        public static Color Color { get; private set; } = Color.FromRgb(0xEF, 0x35, 0x1C);
         public static double Thickness { get; private set; } = 3.5;
         public static double FontSize { get; private set; } = 22.0;
         public static ObfuscateMode ObfuscateMode { get; private set; } = ObfuscateMode.Mosaic;
@@ -317,6 +317,10 @@ namespace Greenshot.Annotation
         {
             lock (SyncLock)
             {
+                if (_loaded && Color == color && Thickness == thickness && FontSize == fontSize
+                    && ObfuscateMode == obfMode && ObfuscateShape == obfShape && TextStyle == textStyle)
+                    return;
+
                 _loaded = true;
                 Color = color;
                 Thickness = thickness;
@@ -324,6 +328,33 @@ namespace Greenshot.Annotation
                 ObfuscateMode = obfMode;
                 ObfuscateShape = obfShape;
                 TextStyle = textStyle;
+                _pendingSave = true;
+                SaveDelay.Change(220, System.Threading.Timeout.Infinite);
+            }
+        }
+
+        // Wheel changes update the live brush immediately. Serialize writes outside the
+        // preferences lock and explicitly drain the latest values on normal app exit.
+        internal static void Flush()
+        {
+            lock (WriteLock)
+            {
+                string[] values;
+                lock (SyncLock)
+                {
+                    if (!_pendingSave) return;
+                    _pendingSave = false;
+                    values = new[]
+                    {
+                        $"Color=#{Color.R:X2}{Color.G:X2}{Color.B:X2}",
+                        "Thickness=" + Thickness.ToString("0.##", CultureInfo.InvariantCulture),
+                        "FontSize=" + FontSize.ToString("0.##", CultureInfo.InvariantCulture),
+                        $"ObfuscateMode={ObfuscateMode}",
+                        $"ObfuscateShape={ObfuscateShape}",
+                        $"TextStyle={TextStyle}"
+                    };
+                }
+
                 try
                 {
                     string dir = System.IO.Path.GetDirectoryName(PrefsPath);
@@ -331,15 +362,7 @@ namespace Greenshot.Annotation
                     {
                         System.IO.Directory.CreateDirectory(dir);
                     }
-                    System.IO.File.WriteAllLines(PrefsPath, new[]
-                    {
-                        string.Format(CultureInfo.InvariantCulture, "Color=#{0:X2}{1:X2}{2:X2}", color.R, color.G, color.B),
-                        string.Format(CultureInfo.InvariantCulture, "Thickness={0:0.##}", thickness),
-                        string.Format(CultureInfo.InvariantCulture, "FontSize={0:0.##}", fontSize),
-                        $"ObfuscateMode={obfMode}",
-                        $"ObfuscateShape={obfShape}",
-                        $"TextStyle={textStyle}"
-                    });
+                    System.IO.File.WriteAllLines(PrefsPath, values);
                 }
                 catch
                 {
@@ -355,50 +378,65 @@ namespace Greenshot.Annotation
     public sealed class AnnotationHistory
     {
         private const int MaxEntries = 60;
-        private readonly List<List<AnnotationItem>> _undoStack = new List<List<AnnotationItem>>();
-        private readonly List<List<AnnotationItem>> _redoStack = new List<List<AnnotationItem>>();
+        private readonly List<Snapshot> _undoStack = new();
+        private readonly List<Snapshot> _redoStack = new();
+        private Vector _origin;
 
         public bool CanUndo => _undoStack.Count > 0;
         public bool CanRedo => _redoStack.Count > 0;
 
+        // Capture the offset once instead of traversing up to 60 histories on each pointer move.
+        private sealed class Snapshot
+        {
+            internal List<AnnotationItem> Items;
+            internal Vector Origin;
+        }
+
+        private Snapshot Save(IEnumerable<AnnotationItem> items) =>
+            new Snapshot { Items = AnnotationItem.CloneList(items), Origin = _origin };
+
+        private void Align(Snapshot snapshot)
+        {
+            Vector shift = _origin - snapshot.Origin;
+            if (shift.X == 0 && shift.Y == 0) return;
+            foreach (var item in snapshot.Items) item.MoveBy(shift.X, shift.Y);
+            snapshot.Origin = _origin;
+        }
+
+        public void Offset(double dx, double dy) => _origin += new Vector(dx, dy);
+
+        internal void Transform(Action<AnnotationItem> transform)
+        {
+            foreach (var saved in _undoStack.Concat(_redoStack))
+            {
+                Align(saved);
+                saved.Items.ForEach(transform);
+            }
+        }
+
         public void PushSnapshot(IEnumerable<AnnotationItem> stateBeforeChange)
         {
-            _undoStack.Add(AnnotationItem.CloneList(stateBeforeChange));
-            if (_undoStack.Count > MaxEntries)
-            {
-                _undoStack.RemoveAt(0);
-            }
+            _undoStack.Add(Save(stateBeforeChange));
+            if (_undoStack.Count > MaxEntries) _undoStack.RemoveAt(0);
             _redoStack.Clear();
         }
 
-        public List<AnnotationItem> Undo(IEnumerable<AnnotationItem> currentState)
+        private List<AnnotationItem> Restore(List<Snapshot> from, List<Snapshot> to, IEnumerable<AnnotationItem> current)
         {
-            if (_undoStack.Count == 0)
-            {
-                return null;
-            }
-
-            _redoStack.Add(AnnotationItem.CloneList(currentState));
-            var previous = _undoStack[_undoStack.Count - 1];
-            _undoStack.RemoveAt(_undoStack.Count - 1);
-            return previous;
+            if (from.Count == 0) return null;
+            to.Add(Save(current));
+            var saved = from[from.Count - 1];
+            from.RemoveAt(from.Count - 1);
+            Align(saved);
+            return saved.Items;
         }
 
-        public List<AnnotationItem> Redo(IEnumerable<AnnotationItem> currentState)
-        {
-            if (_redoStack.Count == 0)
-            {
-                return null;
-            }
-
-            _undoStack.Add(AnnotationItem.CloneList(currentState));
-            var next = _redoStack[_redoStack.Count - 1];
-            _redoStack.RemoveAt(_redoStack.Count - 1);
-            return next;
-        }
+        public List<AnnotationItem> Undo(IEnumerable<AnnotationItem> current) => Restore(_undoStack, _redoStack, current);
+        public List<AnnotationItem> Redo(IEnumerable<AnnotationItem> current) => Restore(_redoStack, _undoStack, current);
 
         public void Clear()
         {
+            _origin = default;
             _undoStack.Clear();
             _redoStack.Clear();
         }

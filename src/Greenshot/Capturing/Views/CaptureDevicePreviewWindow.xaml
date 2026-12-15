@@ -31,7 +31,7 @@
             <!-- The live picture, letterboxed on black like a video -->
             <Grid Grid.Row="1" Background="Black">
                 <ContentControl x:Name="PictureHost" Focusable="False" IsTabStop="False"/>
-                <Border HorizontalAlignment="Center" VerticalAlignment="Center" Margin="24" Padding="16,10" CornerRadius="6"
+                <Border HorizontalAlignment="Center" VerticalAlignment="Center" Margin="24" Padding="16,10"
                         Background="#C0202020"
                         Visibility="{Binding HasStatus, Converter={StaticResource BoolToVisibility}}">
                     <TextBlock x:Name="StatusText" Text="{Binding Status}" Foreground="White" FontSize="{wpf:FontSize 14}" TextWrapping="Wrap" MaxWidth="560"

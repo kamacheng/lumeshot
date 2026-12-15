@@ -86,7 +86,7 @@ namespace Greenshot.Capturing.Views
         /// <summary>
         /// The zoomer shows this many pixels around the cursor, an odd number so the cursor's pixel is in the middle
         /// </summary>
-        private const int ZoomSourceSize = 25;
+        private const int ZoomSourceSize = 15;
 
         private const int WM_DPICHANGED = 0x02E0;
 
@@ -505,6 +505,7 @@ namespace Greenshot.Capturing.Views
             _boldLabelTypeface = new Typeface(labelFont, FontStyles.Normal, FontWeights.Bold, FontStretches.Normal);
             Root.Width = _screenBounds.Width;
             Root.Height = _screenBounds.Height;
+            SelectionExtent.Rect = new Rect(0, 0, _screenBounds.Width, _screenBounds.Height);
             InitializeLumeShotOverlays();
 
             SourceInitialized += OnSourceInitialized;
@@ -547,6 +548,7 @@ namespace Greenshot.Capturing.Views
                 _screenBounds = capture.ScreenBounds;
                 Root.Width = _screenBounds.Width;
                 Root.Height = _screenBounds.Height;
+                SelectionExtent.Rect = new Rect(0, 0, _screenBounds.Width, _screenBounds.Height);
                 if (_handleCreated)
                 {
                     PlaceWindow();
@@ -1643,7 +1645,8 @@ namespace Greenshot.Capturing.Views
             if (key is Key.LeftShift or Key.RightShift)
             {
                 _fixMode = FixMode.None;
-                if (_activeTool is TextCaptureTool textTool && textTool.IsDragging)
+                if (RegionWords.Dragging) RegionWords.InvalidateVisual();
+                else if (_activeTool is TextCaptureTool textTool && textTool.IsDragging)
                 {
                     RedrawForeground();
                 }
@@ -1668,7 +1671,8 @@ namespace Greenshot.Capturing.Views
                 e.Handled = true;
                 return;
             }
-            e.Handled = HandleKeyDown(key, Keyboard.Modifiers);
+            e.Handled = (_isEditingSelection && !typingText && key is Key.Tab or Key.T or (>= Key.D1 and <= Key.D8) && e.IsRepeat)
+                || HandleKeyDown(key, Keyboard.Modifiers);
         }
 
         /// <returns>true when the key did something</returns>
@@ -2202,65 +2206,22 @@ namespace Greenshot.Capturing.Views
             UpdateSelectionPreview();
             AnnounceSelectionSoon();
 
-            int width = size.Width;
-            int height = size.Height;
-            string widthText = width.ToString(CultureInfo.InvariantCulture);
-            string heightText = height.ToString(CultureInfo.InvariantCulture);
-            var rulerBrush = (Brush)FindResource("RulerBrush");
-            var rulerBackground = (Brush)FindResource("RulerBackgroundBrush");
-            var rulerPen = new Pen(rulerBrush, 1);
-            rulerPen.Freeze();
-            const int dist = 8;
-
+            // One compact badge replaces three rebuilt rulers and leaves the selection itself unobscured.
+            var text = CreateText($"{size.Width} × {size.Height}", 9.4, (Brush)FindResource("SizeTextBrush"), bold: true);
+            var screen = GetMonitorBoundsForRect(rect);
+            var gap = Math.Round(8 * _dpiScale);
+            var width = Math.Ceiling(Math.Max(82 * _dpiScale, text.Width + 20 * _dpiScale));
+            var height = Math.Ceiling(Math.Max(24 * _dpiScale, text.Height + 4 * _dpiScale));
+            var left = Math.Max(screen.Left + gap, Math.Min(rect.Left, screen.Right - width - gap));
+            var top = rect.Top - gap - height;
+            if (top < screen.Top + gap) top = Math.Max(screen.Top + gap, rect.Top + gap);
+            top = Math.Min(screen.Bottom - height - gap, top);
             using (var dc = LabelLayer.Open())
             {
-                // Horizontal ruler above the selection
-                var widthLabel = CreateText(widthText, 8, rulerBrush);
-                double hSpace = widthLabel.Width + 6;
-                if (rect.Width > hSpace + 3)
-                {
-                    double y = rect.Y - dist + 0.5;
-                    double middle = rect.X + rect.Width / 2.0;
-                    var labelRect = new Rect(middle - widthLabel.Width / 2 - 2, y - widthLabel.Height / 2, widthLabel.Width + 4, widthLabel.Height);
-                    dc.DrawLine(rulerPen, new Point(rect.X, y), new Point(labelRect.Left, y));
-                    dc.DrawLine(rulerPen, new Point(labelRect.Right, y), new Point(rect.Right, y));
-                    dc.DrawLine(rulerPen, new Point(rect.X + 0.5, y - 3), new Point(rect.X + 0.5, y + 3));
-                    dc.DrawLine(rulerPen, new Point(rect.Right - 0.5, y - 3), new Point(rect.Right - 0.5, y + 3));
-                    dc.DrawRoundedRectangle(rulerBackground, rulerPen, labelRect, 3, 3);
-                    dc.DrawText(widthLabel, new Point(labelRect.X + 2, labelRect.Y));
-                }
-
-                // Vertical ruler left of the selection
-                var heightLabel = CreateText(heightText, 8, rulerBrush);
-                double vSpace = heightLabel.Height + 6;
-                if (rect.Height > vSpace + 3)
-                {
-                    double x = rect.X - dist + 0.5;
-                    double middle = rect.Y + rect.Height / 2.0;
-                    var labelRect = new Rect(x - heightLabel.Width - 2, middle - heightLabel.Height / 2, heightLabel.Width + 4, heightLabel.Height);
-                    dc.DrawLine(rulerPen, new Point(x, rect.Y), new Point(x, labelRect.Top));
-                    dc.DrawLine(rulerPen, new Point(x, labelRect.Bottom), new Point(x, rect.Bottom));
-                    dc.DrawLine(rulerPen, new Point(x - 3, rect.Y + 0.5), new Point(x + 3, rect.Y + 0.5));
-                    dc.DrawLine(rulerPen, new Point(x - 3, rect.Bottom - 0.5), new Point(x + 3, rect.Bottom - 0.5));
-                    dc.DrawRoundedRectangle(rulerBackground, rulerPen, labelRect, 3, 3);
-                    dc.DrawText(heightLabel, new Point(labelRect.X + 2, labelRect.Y));
-                }
-
-                // The size in the middle, as large as fits up to 20pt, not shown below 4pt
-                string sizeText = width + " x " + height;
-                var measure = CreateText(sizeText, 12, Brushes.Transparent);
-                double ratio = Math.Min(rect.Height / (measure.Height * 2), rect.Width / (measure.Width * 2));
-                double fontSize = Math.Min(12 * ratio, 20);
-                if (fontSize >= 4)
-                {
-                    var sizeLabel = CreateText(sizeText, fontSize, (Brush)FindResource("SizeTextBrush"), bold: true);
-                    dc.DrawText(sizeLabel, new Point(rect.X + rect.Width / 2.0 - sizeLabel.Width / 2, rect.Y + rect.Height / 2.0 - sizeLabel.Height / 2));
-
-                    if (!string.IsNullOrEmpty(debugText))
-                    {
-                        dc.DrawText(CreateText(debugText, 12, (Brush)FindResource("DebugTextBrush")), new Point(rect.X, rect.Y));
-                    }
-                }
+                dc.DrawRectangle((Brush)FindResource("RulerBackgroundBrush"), null, new Rect(left, top, width, height));
+                dc.DrawText(text, new Point(Math.Round(left + (width - text.Width) / 2), Math.Round(top + (height - text.Height) / 2)));
+                if (!string.IsNullOrEmpty(debugText))
+                    dc.DrawText(CreateText(debugText, 12, (Brush)FindResource("DebugTextBrush")), new Point(rect.X, rect.Y));
             }
 
             if (fadeIn && !_noAnimations)
@@ -2285,15 +2246,18 @@ namespace Greenshot.Capturing.Views
         /// </summary>
         private void DrawCrosshairLines()
         {
-            // Dotted: one pixel on, one off
-            var pen = new Pen((Brush)FindResource("CrosshairBrush"), 1) { DashStyle = new DashStyle(new[] { 1.0, 1.0 }, 0) };
+            var pen = new Pen((Brush)FindResource("CrosshairBrush"), 1);
+            var contrast = new Pen(new SolidColorBrush(Color.FromArgb(0x42, 0x14, 0x14, 0x11)), 1);
+            contrast.Freeze();
             pen.Freeze();
             using (var dc = VerticalLine.Open())
             {
+                dc.DrawLine(contrast, new Point(1.5, 0), new Point(1.5, _screenBounds.Height));
                 dc.DrawLine(pen, new Point(0.5, 0), new Point(0.5, _screenBounds.Height));
             }
             using (var dc = HorizontalLine.Open())
             {
+                dc.DrawLine(contrast, new Point(0, 1.5), new Point(_screenBounds.Width, 1.5));
                 dc.DrawLine(pen, new Point(0, 0.5), new Point(_screenBounds.Width, 0.5));
             }
         }
@@ -2304,7 +2268,6 @@ namespace Greenshot.Capturing.Views
             var visibility = show && !_isRemoteSession ? Visibility.Visible : Visibility.Collapsed;
             VerticalLine.Visibility = visibility;
             HorizontalLine.Visibility = visibility;
-            CoordinatesLabel.Visibility = visibility;
             if (visibility != Visibility.Visible)
             {
                 return;
@@ -2312,11 +2275,6 @@ namespace Greenshot.Capturing.Views
 
             VerticalLinePosition.X = _cursorPos.X;
             HorizontalLinePosition.Y = _cursorPos.Y;
-            var text = CreateText(_cursorPos.X + " x " + _cursorPos.Y, 8, (Brush)FindResource("RulerBrush"));
-            var labelRect = new Rect(_cursorPos.X + 5.5, _cursorPos.Y + 5.5, text.Width + 4, text.Height);
-            using var dc = CoordinatesLabel.Open();
-            dc.DrawRoundedRectangle((Brush)FindResource("RulerBackgroundBrush"), new Pen((Brush)FindResource("RulerBrush"), 1), labelRect, 3, 3);
-            dc.DrawText(text, new Point(labelRect.X + 2, labelRect.Y));
         }
 
         private void InitializeZoomer()
@@ -2337,6 +2295,7 @@ namespace Greenshot.Capturing.Views
                 return;
             }
             _zoomerShown = show;
+            if (!show) ColorHint.Visibility = Visibility.Collapsed;
             // Without the zoomer the preview of the selection goes back to its corner, and the other way round
             UpdateSelectionPreview();
             if (_noAnimations)
@@ -2368,7 +2327,11 @@ namespace Greenshot.Capturing.Views
             }
 
             var screenBounds = GetMonitorBounds();
-            int zoomSize = ZoomerPlacement.GetSize(screenBounds);
+            int cellSize = Math.Max(4, (int)Math.Round(8 * _dpiScale));
+            int zoomSize = Math.Min(ZoomerPlacement.GetSize(screenBounds), ZoomSourceSize * cellSize);
+            if (_colorFormatMode != Annotation.ColorFormatMode.Hex)
+                zoomSize = Math.Max(zoomSize, (int)Math.Ceiling(174 * _dpiScale));
+            UpdateColorHint(screenBounds);
             if (zoomSize != _zoomSize)
             {
                 ResizeZoomer(zoomSize);
@@ -2442,7 +2405,7 @@ namespace Greenshot.Capturing.Views
                 _zoomerPreviewArea = NativeRect.Empty;
                 return GetZoomerWithColorPickerSize(zoomSize);
             }
-            ColorPickerBadge.Visibility = Visibility.Collapsed;
+            ColorPickerBadge.Visibility = ColorHint.Visibility = Visibility.Collapsed;
             var size = SelectionPreviewOverlay.GetZoomerSize(area.Size, zoomSize, out double scale);
             if (area != _zoomerPreviewArea || size != _zoomerPreviewSize)
             {
@@ -2491,25 +2454,28 @@ namespace Greenshot.Capturing.Views
         private void ResizeZoomer(int zoomSize)
         {
             _zoomSize = zoomSize;
-            foreach (var ellipse in new[] { ZoomerBackground, ZoomerLens, ZoomerRing })
-            {
-                ellipse.Width = zoomSize;
-                ellipse.Height = zoomSize;
-            }
+            foreach (var layer in new[] { ZoomerBackground, ZoomerLens, ZoomerRing })
+                layer.Width = layer.Height = zoomSize;
 
-            // The crosshair marks the pixel under the cursor: lines from the border to it, one pixel wide in the zoom
             double pixel = (double)zoomSize / ZoomSourceSize;
-            double start = (ZoomSourceSize / 2) * pixel;
-            double end = start + pixel;
-            var crosshair = new GeometryGroup();
-            crosshair.Children.Add(new RectangleGeometry(new Rect(start, pixel, pixel, start - 2 * pixel)));
-            crosshair.Children.Add(new RectangleGeometry(new Rect(start, end + pixel, pixel, zoomSize - end - 2 * pixel)));
-            crosshair.Children.Add(new RectangleGeometry(new Rect(pixel, start, start - 2 * pixel, pixel)));
-            crosshair.Children.Add(new RectangleGeometry(new Rect(end + pixel, start, zoomSize - end - 2 * pixel, pixel)));
-            crosshair.Freeze();
-            ZoomerCrosshair.Data = crosshair;
-            ZoomerSelectionLayer.Clip = new EllipseGeometry(new Rect(0, 0, zoomSize, zoomSize));
-            ZoomerCrosshair.Opacity = Conf.ZoomerOpacity;
+            var lines = new StreamGeometry();
+            using (var context = lines.Open())
+            {
+                for (int i = 1; i < ZoomSourceSize; i++)
+                {
+                    double edge = Math.Floor(pixel * i) + 0.5;
+                    context.BeginFigure(new Point(edge, 0), false, false);
+                    context.LineTo(new Point(edge, zoomSize), true, false);
+                    context.BeginFigure(new Point(0, edge), false, false);
+                    context.LineTo(new Point(zoomSize, edge), true, false);
+                }
+            }
+            lines.Freeze();
+            ZoomerGrid.Data = lines;
+            double start = Math.Round((ZoomSourceSize / 2) * pixel);
+            double side = zoomSize - 2 * start;
+            ZoomerCrosshair.Data = new RectangleGeometry(new Rect(start, start, side, side));
+            ZoomerSelectionLayer.Clip = new RectangleGeometry(new Rect(0, 0, zoomSize, zoomSize));
             UpdateColorPickerBadgeLayout(zoomSize);
         }
 

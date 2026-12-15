@@ -24,7 +24,6 @@ namespace Greenshot.Pin
         bool IsClickThrough { get; }
         void SetClickThrough(bool enabled);
         void SetPinHidden(bool hidden);
-        void RefreshAppearance();
         void CloseWithoutArchive();
     }
 
@@ -32,7 +31,7 @@ namespace Greenshot.Pin
     {
         public bool IsText { get; set; }
         public string Text { get; set; }
-        public double FontSize { get; set; } = 14.0;
+        public double FontSize { get; set; } = 15.0;
         public Bitmap CleanBaseBitmap { get; set; }
         public List<AnnotationItem> Annotations { get; set; }
         public double Zoom { get; set; } = 1.0;
@@ -51,7 +50,7 @@ namespace Greenshot.Pin
     }
 
     /// <summary>
-    /// Coordinates all LumeShot pinned windows (ImagePinWindow + frosted-glass TextPinWindow):
+    /// Coordinates all LumeShot pinned windows (ImagePinWindow + TextPinWindow):
     /// smart F3 clipboard/capture dispatch, in-memory restore stack (Ctrl+Shift+F3),
     /// global hide/show (Shift+F3), and dynamic click-through toggle (Alt+F3, active only while pins exist).
     /// </summary>
@@ -84,6 +83,10 @@ namespace Greenshot.Pin
         private static readonly List<IPinWindow> ActivePins = new List<IPinWindow>();
         private static readonly List<ClosedPinRecord> RestoreStack = new List<ClosedPinRecord>();
 
+        internal const string ToggleVisibilityShortcut = "Shift + F3";
+        internal const string RestoreShortcut = "Ctrl + Shift + F3";
+        internal const string ClickThroughShortcut = "Alt + F3";
+
         private static bool _allHidden;
         private static bool _initialized;
         private static int _hideHotkeyId = -1;
@@ -101,8 +104,8 @@ namespace Greenshot.Pin
             _initialized = true;
 
             var ui = UiDispatcher.Current;
-            _hideHotkeyId = RegisterGlobalHotkey("Shift + F3", "Hide/Show Pins", () => ui.InvokeAsync(ToggleHideShowAll).FireAndLog("Toggle hide/show pins", Log));
-            _restoreHotkeyId = RegisterGlobalHotkey("Ctrl + Shift + F3", "Restore Closed Pin", () => ui.InvokeAsync(RestoreLastClosed).FireAndLog("Restore closed pin", Log));
+            _hideHotkeyId = RegisterGlobalHotkey(ToggleVisibilityShortcut, "Hide/Show Pins", () => ui.InvokeAsync(ToggleHideShowAll).FireAndLog("Toggle hide/show pins", Log));
+            _restoreHotkeyId = RegisterGlobalHotkey(RestoreShortcut, "Restore Closed Pin", () => ui.InvokeAsync(RestoreLastClosed).FireAndLog("Restore closed pin", Log));
             // Alt+F3 click-through hotkey is registered dynamically only while at least one pin is active (zero global conflict when idle)
             SyncClickThroughHotkey();
         }
@@ -114,7 +117,7 @@ namespace Greenshot.Pin
             if (ActivePins.Count > 0 && _clickThroughHotkeyId < 0)
             {
                 var ui = UiDispatcher.Current;
-                _clickThroughHotkeyId = RegisterGlobalHotkey("Alt + F3", "Toggle Click-Through Pins", () => ui.InvokeAsync(ToggleClickThroughAll).FireAndLog("Toggle click-through pins", Log));
+                _clickThroughHotkeyId = RegisterGlobalHotkey(ClickThroughShortcut, "Toggle Click-Through Pins", () => ui.InvokeAsync(ToggleClickThroughAll).FireAndLog("Toggle click-through pins", Log));
             }
             else if (ActivePins.Count == 0 && _clickThroughHotkeyId >= 0)
             {
@@ -238,7 +241,7 @@ namespace Greenshot.Pin
         }
 
         /// <summary>
-        /// Smart F3 clipboard pin: pins clipboard image, image file drop, or plain text (into smoked-obsidian frosted-glass note card).
+        /// Smart F3 clipboard pin: pins clipboard image, image file drop, or plain text (into text note).
         /// Uses a single atomic native Win32 clipboard snapshot (zero WPF/OLE CLIPBRD_E_CANT_OPEN stalls).
         /// Must be called on the WPF UI thread.
         /// </summary>
@@ -296,7 +299,7 @@ namespace Greenshot.Pin
                     }
                 }
 
-                // 3. Clipboard plain text -> Smoked-obsidian frosted-glass note card
+                // 3. Clipboard plain text -> text note
                 if (ClipboardHelper.ContainsText(snapshot))
                 {
                     string text = ClipboardHelper.GetText(snapshot);
@@ -304,7 +307,7 @@ namespace Greenshot.Pin
                     {
                         var notePin = new TextPinWindow(text);
                         notePin.Show();
-                        CinemaOsdWindow.ShowMessage("已贴出毛玻璃文本便签");
+                        CinemaOsdWindow.ShowMessage("已贴为文字便签");
                         return true;
                     }
                 }
@@ -402,14 +405,6 @@ namespace Greenshot.Pin
             CinemaOsdWindow.ShowMessage(disableAll
                 ? "已解除全部贴图鼠标穿透"
                 : "已开启全部贴图鼠标穿透 · Alt+F3 恢复");
-        }
-
-        public static void NotifyAppearanceChanged()
-        {
-            foreach (var pin in ActivePins.ToList())
-            {
-                try { pin.RefreshAppearance(); } catch { }
-            }
         }
 
         public static void CloseAll(bool archive = true)

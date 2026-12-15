@@ -129,12 +129,17 @@
     <PackageReference Include="System.CommandLine" Version="3.0.0" />
     <PackageReference Include="Hardcodet.NotifyIcon.Wpf" Version="2.0.1" />
     <Reference Include="System.Security" />
+    <Reference Include="System.Net.Http" />
+    <Reference Include="System.IO.Compression" />
+    <Compile Include="..\..\build\PackageFiles.cs" Link="Helpers\PackageFiles.cs" />
   </ItemGroup>
   <ItemGroup>
     <!-- Images loaded with EmbeddedResources (non string .resx entries would need System.Resources.Extensions) -->
     <EmbeddedResource Include="Resources\Tray\*.png" LogicalName="Greenshot.Shell.TrayMenu.%(Filename)" />
   </ItemGroup>
   <ItemGroup>
+    <!-- Build the emoji generator before invoking its MSBuild task, even on a clean single-worker build. -->
+    <ProjectReference Include="..\Greenshot.BuildTasks\Greenshot.BuildTasks.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" UndefineProperties="GreenshotEdition" SetConfiguration="Configuration=$(GreenshotBaseConfiguration)" />
     <!-- The edition only changes Greenshot.exe, the libraries are the same (and built as Debug or Release for DebugLight and ReleaseLight) -->
     <ProjectReference Include="..\Greenshot.Base\Greenshot.Base.csproj" UndefineProperties="GreenshotEdition" SetConfiguration="Configuration=$(GreenshotBaseConfiguration)" />
     <ProjectReference Include="..\Greenshot.Editor\Greenshot.Editor.csproj" UndefineProperties="GreenshotEdition" SetConfiguration="Configuration=$(GreenshotBaseConfiguration)" />

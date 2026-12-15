@@ -422,19 +422,19 @@ namespace Greenshot.Ocr
     }
 
     /// <summary>
-    /// Shared crisp 3-state vector renderer for interactive OCR boxes (unselected outline, hover tint, selected amber fill + border, and live drag preview).
+    /// Shared crisp 3-state vector renderer for interactive OCR boxes (unselected outline, hover tint, selected blue fill + border, and live drag preview).
     /// </summary>
     public static class OcrSelectionRenderer
     {
-        private static readonly SolidColorBrush UnselectedOutlineBrush = Frozen(Color.FromArgb(0x8A, 0xE5, 0x39, 0x35));
-        private static readonly SolidColorBrush UiAutoOutlineBrush = Frozen(Color.FromArgb(0x9A, 0x1E, 0x90, 0xFF));
-        private static readonly SolidColorBrush HoverFillBrush = Frozen(Color.FromArgb(0x36, 0xFF, 0xD6, 0x0A));
-        private static readonly SolidColorBrush HoverBorderBrush = Frozen(Color.FromArgb(0xE0, 0xFF, 0x6B, 0x5B));
-        private static readonly SolidColorBrush SelectedFillBrush = Frozen(Color.FromArgb(0x74, 0xFF, 0xDC, 0x32));
-        private static readonly SolidColorBrush SelectedBorderBrush = Frozen(Color.FromArgb(0xF2, 0xFF, 0x9F, 0x0A));
-        private static readonly SolidColorBrush PreviewFillBrush = Frozen(Color.FromArgb(0x5E, 0xFF, 0xE0, 0x42));
-        private static readonly SolidColorBrush MarqueeFillBrush = Frozen(Color.FromArgb(0x20, 0x3C, 0xB3, 0x71));
-        private static readonly SolidColorBrush MarqueeBorderBrush = Frozen(Color.FromArgb(0xDF, 0x2E, 0x8B, 0x57));
+        private static readonly SolidColorBrush UnselectedOutlineBrush = Frozen(Color.FromArgb(0x44, 0x2B, 0x2B, 0x25));
+        private static readonly SolidColorBrush UiAutoOutlineBrush = Frozen(Color.FromArgb(0x66, 0x42, 0x3B, 0x34));
+        private static readonly SolidColorBrush HoverFillBrush = Frozen(Color.FromArgb(0x29, 0xF8, 0x5C, 0x33));
+        private static readonly SolidColorBrush HoverBorderBrush = Frozen(Color.FromArgb(0xD4, 0xDA, 0x31, 0x1A));
+        private static readonly SolidColorBrush SelectedFillBrush = Frozen(Color.FromArgb(0x44, 0xFF, 0x61, 0x40));
+        private static readonly SolidColorBrush SelectedBorderBrush = Frozen(Color.FromArgb(0xFF, 0xE9, 0x36, 0x18));
+        private static readonly SolidColorBrush PreviewFillBrush = Frozen(Color.FromArgb(0x38, 0xFD, 0x58, 0x38));
+        private static readonly SolidColorBrush MarqueeFillBrush = Frozen(Color.FromArgb(0x19, 0xE9, 0x36, 0x18));
+        private static readonly SolidColorBrush MarqueeBorderBrush = Frozen(Color.FromArgb(0xED, 0xE9, 0x36, 0x18));
 
         private static SolidColorBrush Frozen(Color c)
         {
@@ -460,10 +460,7 @@ namespace Greenshot.Ocr
                 var box = line.Box;
                 if (box.IsEmpty) continue;
                 var pen = line.Source == TextSource.UiAutomation ? uiaPen : ocrPen;
-                var outline = box.IsRotated
-                    ? box.Unrotated
-                    : new Rect(line.Bounds.X + 0.5, line.Bounds.Y + 0.5, line.Bounds.Width, line.Bounds.Height);
-                DrawRotated(dc, box, () => dc.DrawRectangle(null, pen, outline));
+                DrawBox(dc, box, null, pen);
             }
         }
 
@@ -555,19 +552,16 @@ namespace Greenshot.Ocr
         private static void DrawBox(DrawingContext dc, OcrBox box, Brush fill, Pen border)
         {
             if (box.IsEmpty) return;
-            DrawRotated(dc, box, () => dc.DrawRectangle(fill, border, box.Unrotated));
-        }
-
-        private static void DrawRotated(DrawingContext dc, OcrBox box, Action draw)
-        {
-            if (!box.IsRotated)
+            if (box.IsRotated)
+                dc.PushTransform(new RotateTransform(box.Angle, box.Center.X, box.Center.Y));
+            var rect = box.Unrotated;
+            if (fill != null) dc.DrawRectangle(fill, null, rect);
+            if (border != null)
             {
-                draw();
-                return;
+                double y = rect.Bottom - border.Thickness * 0.5;
+                dc.DrawLine(border, new Point(rect.Left, y), new Point(rect.Right, y));
             }
-            dc.PushTransform(new RotateTransform(box.Angle, box.Center.X, box.Center.Y));
-            draw();
-            dc.Pop();
+            if (box.IsRotated) dc.Pop();
         }
     }
 }

@@ -60,21 +60,14 @@ namespace Greenshot.Base.Interfaces.Capture
             }
             else
             {
-                // LumeShot smoked-obsidian monochrome glass tokens (matches FloatingToolbar & CinemaOsdWindow)
-                PanelBackground = Frozen(new SolidColorBrush(Color.FromArgb(0xEB, 0x13, 0x14, 0x19)));
-                var specular = new LinearGradientBrush(
-                    Color.FromArgb(0x52, 0xFF, 0xFF, 0xFF),
-                    Color.FromArgb(0x18, 0xFF, 0xFF, 0xFF),
-                    new Point(0, 0),
-                    new Point(0, 1));
-                specular.Freeze();
-                PanelBorder = specular;
-                Foreground = Frozen(new SolidColorBrush(Color.FromArgb(0xF4, 0xFF, 0xFF, 0xFF)));
-                MutedForeground = Frozen(new SolidColorBrush(Color.FromArgb(0x9E, 0xFF, 0xFF, 0xFF)));
-                Accent = Frozen(new SolidColorBrush(Color.FromArgb(0xEE, 0xFF, 0xFF, 0xFF)));
-                AccentForeground = Frozen(new SolidColorBrush(Color.FromRgb(0x12, 0x13, 0x18)));
-                KeyCapBackground = Frozen(new SolidColorBrush(Color.FromArgb(0x1C, 0xFF, 0xFF, 0xFF)));
-                KeyCapBorder = Frozen(new SolidColorBrush(Color.FromArgb(0x36, 0xFF, 0xFF, 0xFF)));
+                PanelBackground = PorcelainPalette.Surface;
+                PanelBorder = PorcelainPalette.Border;
+                Foreground = PorcelainPalette.Ink;
+                MutedForeground = PorcelainPalette.MutedInk;
+                Accent = PorcelainPalette.Accent;
+                AccentForeground = Brushes.White;
+                KeyCapBackground = PorcelainPalette.Wash;
+                KeyCapBorder = PorcelainPalette.Divider;
             }
 
             FontFamily = new FontFamily("Segoe UI Variable Text, Microsoft YaHei UI, Segoe UI");
@@ -99,7 +92,7 @@ namespace Greenshot.Base.Interfaces.Capture
         /// <summary>
         /// True when Greenshot uses the dark theme
         /// </summary>
-        public bool IsDarkTheme => ThemeManager.Instance.IsDarkTheme;
+        public bool IsDarkTheme => SystemParameters.HighContrast && ThemeManager.Instance.IsDarkTheme;
 
         public Brush PanelBackground { get; }
         public Brush PanelBorder { get; }
@@ -156,10 +149,10 @@ namespace Greenshot.Base.Interfaces.Capture
             var shadowRect = new Rect(bounds.X - 1, bounds.Y + 2, bounds.Width + 2, bounds.Height + 2);
             var shadowBrush = new SolidColorBrush(Color.FromArgb(0x40, 0x00, 0x00, 0x00));
             shadowBrush.Freeze();
-            drawingContext.DrawRoundedRectangle(shadowBrush, null, shadowRect, PanelCornerRadius + 1, PanelCornerRadius + 1);
+            drawingContext.DrawRectangle(shadowBrush, null, shadowRect);
             // Half a pixel in, so the one pixel specular border is sharp
             var rect = new Rect(bounds.X + 0.5, bounds.Y + 0.5, bounds.Width - 1, bounds.Height - 1);
-            drawingContext.DrawRoundedRectangle(PanelBackground, _panelBorder, rect, PanelCornerRadius, PanelCornerRadius);
+            drawingContext.DrawRectangle(PanelBackground, _panelBorder, rect);
         }
 
         /// <summary>
@@ -174,7 +167,7 @@ namespace Greenshot.Base.Interfaces.Capture
                 Background = PanelBackground,
                 BorderBrush = PanelBorder,
                 BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(0),
+                CornerRadius = new CornerRadius(PanelCornerRadius),
                 Padding = new Thickness(10),
                 Child = content,
                 IsHitTestVisible = false,
@@ -214,8 +207,7 @@ namespace Greenshot.Base.Interfaces.Capture
         {
             var size = MeasureKeyCap(key);
             var rect = new Rect(topLeft.X + 0.5, topLeft.Y + 0.5, size.Width - 1, size.Height - 1);
-            double radius = 0;
-            drawingContext.DrawRoundedRectangle(KeyCapBackground, _keyCapBorder, rect, radius, radius);
+            drawingContext.DrawRectangle(KeyCapBackground, _keyCapBorder, rect);
             var text = CreateText(key, 9, null, true);
             drawingContext.DrawText(text, new Point(topLeft.X + (size.Width - text.Width) / 2, topLeft.Y + (size.Height - text.Height) / 2));
             return size;

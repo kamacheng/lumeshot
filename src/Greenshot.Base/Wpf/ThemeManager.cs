@@ -59,9 +59,9 @@ namespace Greenshot.Base.Wpf
         private static readonly Lazy<ThemeManager> LazyInstance = new Lazy<ThemeManager>(() => new ThemeManager(), LazyThreadSafetyMode.ExecutionAndPublication);
 
         private readonly object _paletteLock = new object();
-        private ThemePalette _palette = ThemePalette.Dark;
-        private ThemePalette _taskbarPalette = ThemePalette.Dark;
-        private volatile UiTheme _appliedTheme = UiTheme.Dark;
+        private ThemePalette _palette = ThemePalette.Light;
+        private ThemePalette _taskbarPalette = ThemePalette.Light;
+        private volatile UiTheme _appliedTheme = UiTheme.Light;
         private ICoreConfiguration _coreConfiguration;
         private WindowsAccent _accent;
         private WindowsTextScale _textScale;
@@ -137,17 +137,17 @@ namespace Greenshot.Base.Wpf
         }
 
         /// <summary>
-        /// LumeShot uses Obsidian Dark mode exclusively for visual consistency across all frosted-glass surfaces.
+        /// The app uses Porcelain throughout. Windows high contrast takes precedence.
         /// </summary>
         public UiTheme Theme
         {
-            get => UiTheme.Dark;
+            get => UiTheme.Light;
             set
             {
                 var coreConfiguration = CoreConfiguration;
-                if (coreConfiguration != null && coreConfiguration.Theme != UiTheme.Dark)
+                if (coreConfiguration != null && coreConfiguration.Theme != UiTheme.Light)
                 {
-                    coreConfiguration.Theme = UiTheme.Dark;
+                    coreConfiguration.Theme = UiTheme.Light;
                 }
 
                 Refresh();
@@ -312,10 +312,7 @@ namespace Greenshot.Base.Wpf
 
         private void Refresh(bool updateWindowFrames)
         {
-            // LumeShot dark-only theme: always Obsidian Dark unless Windows High Contrast accessibility is active
-            const bool appsDark = true;
-            const bool systemDark = true;
-            _appliedTheme = UiTheme.Dark;
+            _appliedTheme = UiTheme.Light;
 
             ThemePalette palette;
             ThemePalette taskbarPalette;
@@ -326,8 +323,7 @@ namespace Greenshot.Base.Wpf
             }
             else
             {
-                palette = CreatePalette(appsDark);
-                taskbarPalette = systemDark == appsDark ? palette : CreatePalette(systemDark);
+                palette = taskbarPalette = ThemePalette.Light;
             }
 
             bool wasDark = false;
@@ -382,8 +378,7 @@ namespace Greenshot.Base.Wpf
         }
 
         /// <summary>
-        /// The palette for a theme choice of a window with its own setting (the editor): Light, Dark or System (the app mode of
-        /// Windows, not Greenshot's theme). A high contrast theme of Windows always wins. Reads the registry for System: cache it.
+        /// Maps legacy editor and window theme choices to the app palette.
         /// </summary>
         /// <param name="theme">UiTheme</param>
         /// <returns>ThemePalette</returns>
@@ -395,14 +390,7 @@ namespace Greenshot.Base.Wpf
                 return current.IsHighContrast ? current : ThemePalette.CreateHighContrast();
             }
 
-            return current.IsDark && !current.IsHighContrast ? current : CreatePalette(true);
-        }
-
-        private ThemePalette CreatePalette(bool isDark)
-        {
-            // Plain Frame monochrome language: deliberately ignore Windows system accent colors so no blue/purple bleeds into glass UI.
-            var accent = isDark ? ThemePalette.DefaultDarkAccent : ThemePalette.DefaultLightAccent;
-            return ThemePalette.Create(isDark, accent);
+            return ThemePalette.Light;
         }
 
         /// <summary>

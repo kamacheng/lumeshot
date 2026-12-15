@@ -2,39 +2,29 @@ using System;
 using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
-using System.Windows.Media.Animation;
-using System.Windows.Media.Imaging;
+using Greenshot.Styles;
 
 namespace Greenshot.Annotation
 {
     /// <summary>
-    /// Shared Plain Frame monochrome frosted-glass floating annotation toolbar.
-    /// Uses dedicated sibling shadow + frosted-glass backdrop layers so all foreground vector icons and text render at 100% native vector clarity.
+    /// The same tools and output commands run on a capture canvas or in independent pin windows.
     /// </summary>
     public partial class FloatingToolbar : UserControl
     {
         private static readonly double[] StrokePresetValues = { 2.0, 3.5, 6.5 };
         private static readonly double[] FontPresetValues = { 16.0, 22.0, 30.0 };
 
-        private static readonly Color[] SwatchColors =
-        {
-            Color.FromRgb(0xFF, 0x3B, 0x30),
-            Color.FromRgb(0xFF, 0x95, 0x00),
-            Color.FromRgb(0xFF, 0xCC, 0x00),
-            Color.FromRgb(0x34, 0xC7, 0x59),
-            Color.FromRgb(0x0A, 0x84, 0xFF),
-            Color.FromRgb(0xFF, 0xFF, 0xFF),
-            Color.FromRgb(0x14, 0x14, 0x18)
-        };
-
         private readonly Dictionary<AnnotationToolKind, Button> _toolButtons;
         private readonly Button[] _swatchButtons;
         private AnnotationCanvas _canvas;
-        private bool _expandUpward;
+        private bool _optionsRequested;
+        private AnnotationItem _inspectedItem;
         private AnnotationToolKind _lastEffectiveKind = AnnotationToolKind.Select;
 
         public event Action CopyRequested;
+        public event Action CopyPinRequested;
         public event Action SaveRequested;
         public event Action PinRequested;
         public event Action OcrRequested;
@@ -68,10 +58,6 @@ namespace Greenshot.Annotation
                 SwatchDark
             };
 
-            // Exact 0px sharp rectangular clipping for edge-to-edge frosted glass blur layers
-            MainGlassClip.SizeChanged += (s, e) => UpdateRoundedClip(MainGlassClip, e.NewSize, 0.0);
-            PropGlassClip.SizeChanged += (s, e) => UpdateRoundedClip(PropGlassClip, e.NewSize, 0.0);
-
             // Swallow clicks on container gaps so CaptureWindow underneath never starts drags/cancels
             MouseLeftButtonDown += (s, e) => e.Handled = true;
             MouseLeftButtonUp += (s, e) => e.Handled = true;
@@ -88,13 +74,16 @@ namespace Greenshot.Annotation
             set
             {
                 BtnPin.Visibility = value ? Visibility.Visible : Visibility.Collapsed;
+                BtnPinCopy.Visibility = value ? Visibility.Collapsed : Visibility.Visible;
                 if (!value)
                 {
+                    BtnOcr.ToolTip = "识别文字 (T)";
                     BtnCopy.ToolTip = "完成标注 (Space / Enter)";
                     BtnCancel.ToolTip = "退出标注 (Esc)";
                 }
                 else
                 {
+                    BtnOcr.ToolTip = "识别文字 (T)　直接复制文字 (Ctrl+T)";
                     BtnCopy.ToolTip = "复制到剪贴板 (Enter / 双击)";
                     BtnCancel.ToolTip = "取消 (Esc)";
                 }
@@ -107,158 +96,76 @@ namespace Greenshot.Annotation
             set => CopyButtonLabel.Text = string.IsNullOrEmpty(value) ? "复制" : value;
         }
 
-        /// <summary>
-        /// When placed above a selection, expands the property sub-bar upward so it never obscures the selection.
-        /// </summary>
-        public bool ExpandUpward
+        internal ToolbarLayout GetLayout(Rect selection, Size monitor)
         {
-            get => _expandUpward;
-            set
-            {
-                if (_expandUpward == value) return;
-                _expandUpward = value;
-                if (value)
-                {
-                    Grid.SetRow(PropertyCapsule, 0);
-                    PropertyCapsule.Margin = new Thickness(0, 0, 0, 6);
-                }
-                else
-                {
-                    Grid.SetRow(PropertyCapsule, 2);
-                    PropertyCapsule.Margin = new Thickness(0, 6, 0, 0);
-                }
-            }
+            var layout = ToolbarLayout.Place(selection, monitor, _lastEffectiveKind);
+            CommandStrip.Tag = layout.Compact ? "Compact" : null;
+            CommandBar.Width = layout.Bar.Width;
+            CommandBar.Height = layout.Bar.Height;
+            PropertyCapsule.Width = layout.Options.Width;
+            return layout;
         }
 
-        public bool IsPropertyBarVisible => PropertyCapsule.Visibility == Visibility.Visible;
+        internal ToolbarLayout ArrangeForCapture(Rect selection, Size monitor)
+        {
+            var layout = GetLayout(selection, monitor);
+            Width = monitor.Width;
+            Height = monitor.Height;
+            Position(CommandBar, layout.Bar);
+            Position(PropertyCapsule, layout.Options);
+            return layout;
+        }
 
-        /// <summary>
-        /// Smooth 120ms CubicEase reveal for the floating toolbar capsule (respects Windows reduced-motion setting).
-        /// </summary>
+        private static void Position(FrameworkElement element, Rect bounds)
+        {
+            Canvas.SetLeft(element, bounds.Left);
+            Canvas.SetTop(element, bounds.Top);
+        }
+
+        // Each part has its own small layered HWND on pins. A desktop-sized transparent
+        // window would waste a full-size backing surface and interfere with hit testing.
+        internal void DetachForPin()
+        {
+            Panels.Children.Clear();
+            ShowPinButton = false;
+            ConfirmLabel = "完成";
+        }
+
         public void PlayRevealAnimation()
         {
-            PlayEntranceAnimation(MainCapsuleContainer, _expandUpward ? 5.0 : -5.0, 125);
+            PorcelainMotion.Reveal(CommandBar);
         }
 
-        private static void PlayEntranceAnimation(UIElement target, double fromOffsetY, int durationMs)
-        {
-            if (target == null) return;
-            if (!SystemParameters.ClientAreaAnimation)
-            {
-                target.BeginAnimation(OpacityProperty, null);
-                target.Opacity = 1.0;
-                target.RenderTransform = Transform.Identity;
-                return;
-            }
+        private void OnPinCopyClick(object sender, RoutedEventArgs e) => CopyPinRequested?.Invoke();
 
-            var tt = new TranslateTransform(0, fromOffsetY);
-            target.RenderTransform = tt;
-            target.Opacity = 0.0;
-            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-            var dur = TimeSpan.FromMilliseconds(durationMs);
-            target.BeginAnimation(OpacityProperty, new DoubleAnimation(0.0, 1.0, dur) { EasingFunction = ease });
-            tt.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(fromOffsetY, 0.0, dur) { EasingFunction = ease });
+        internal bool CloseOptions()
+        {
+            if (!_optionsRequested) return false;
+            _optionsRequested = false;
+            PropertyCapsule.Visibility = Visibility.Collapsed;
+            LayoutMetricsChanged?.Invoke();
+            return true;
         }
 
-        /// <summary>
-        /// Samples the live screen bitmap behind the toolbar so the sibling backdrop layer renders genuine GPU frosted glass
-        /// without blurring or rasterizing foreground icons/text.
-        /// </summary>
-        public void UpdateGlassBackdrop(BitmapSource screenImage, double rootLeft, double rootTop, double dpiScale, int frostStrength)
+        // A single click selects the tool. A repeat click, its number key or a right click
+        // exposes the settings for that tool without clearing a selected annotation.
+        internal void ChooseTool(AnnotationToolKind kind, bool showOptions = false)
         {
-            double s = Math.Max(0.5, dpiScale);
-            double t = Math.Max(0.0, Math.Min(1.0, frostStrength / 100.0));
-            // High-contrast deep obsidian tint: 0xF5 (matte) down to 0xD8 (subtle glass) — stays razor-sharp even over pure white windows
-            byte tintAlpha = (byte)Math.Round(0xF5 - t * (0xF5 - 0xD8));
-            var tintBrush = new SolidColorBrush(Color.FromArgb(tintAlpha, 0x10, 0x12, 0x16));
-            tintBrush.Freeze();
-            MainGlassTintRect.Fill = tintBrush;
-            PropGlassTintRect.Fill = tintBrush;
-
-            if (screenImage == null)
-            {
-                MainGlassBlurRect.Visibility = Visibility.Collapsed;
-                PropGlassBlurRect.Visibility = Visibility.Collapsed;
-                return;
-            }
-
-            MainCapsuleContainer.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-            double mainW = MainCapsuleContainer.DesiredSize.Width * s;
-            double mainH = MainCapsuleContainer.DesiredSize.Height * s;
-
-            bool propVisible = PropertyCapsule.Visibility == Visibility.Visible;
-            double propW = 0, propH = 0;
-            if (propVisible)
-            {
-                PropertyCapsule.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-                propW = PropertyCapsule.DesiredSize.Width * s;
-                propH = PropertyCapsule.DesiredSize.Height * s;
-            }
-
-            double gapPx = 6.0 * s;
-            double mainTop = propVisible && _expandUpward ? rootTop + propH + gapPx : rootTop;
-            double propTop = _expandUpward ? rootTop : rootTop + mainH + gapPx;
-
-            ApplyBlurSlice(MainGlassBlurRect, screenImage, rootLeft, mainTop, mainW, mainH, s);
-            if (propVisible)
-            {
-                ApplyBlurSlice(PropGlassBlurRect, screenImage, rootLeft, propTop, propW, propH, s);
-            }
-            else
-            {
-                PropGlassBlurRect.Visibility = Visibility.Collapsed;
-            }
-        }
-
-        private static void UpdateRoundedClip(UIElement target, Size size, double radius)
-        {
-            if (size.Width <= 0 || size.Height <= 0) return;
-            var geo = new RectangleGeometry(new Rect(0, 0, size.Width, size.Height), radius, radius);
-            geo.Freeze();
-            target.Clip = geo;
-        }
-
-        private static void ApplyBlurSlice(System.Windows.Shapes.Rectangle target, BitmapSource screenImage, double x, double y, double w, double h, double dpiScale)
-        {
-            if (w <= 1 || h <= 1 || screenImage.PixelWidth <= 0 || screenImage.PixelHeight <= 0)
-            {
-                target.Visibility = Visibility.Collapsed;
-                return;
-            }
-
-            // Expand sampled viewbox by 24 DIPs on every side to match Margin="-24" so Gaussian BlurEffect never feathers inward
-            double pad = 24.0 * dpiScale;
-            double sx = x - pad;
-            double sy = y - pad;
-            double sw = w + pad * 2.0;
-            double sh = h + pad * 2.0;
-
-            double cx = Math.Max(0, Math.Min(screenImage.PixelWidth - 1, sx));
-            double cy = Math.Max(0, Math.Min(screenImage.PixelHeight - 1, sy));
-            double cw = Math.Max(1, Math.Min(screenImage.PixelWidth - cx, sw));
-            double ch = Math.Max(1, Math.Min(screenImage.PixelHeight - cy, sh));
-
-            var brush = new ImageBrush(screenImage)
-            {
-                Viewbox = new Rect(cx, cy, cw, ch),
-                ViewboxUnits = BrushMappingMode.Absolute,
-                Stretch = Stretch.Fill
-            };
-            brush.Freeze();
-            target.Fill = brush;
-            target.Visibility = Visibility.Visible;
+            if (_canvas == null || kind == AnnotationToolKind.Select) return;
+            bool same = _lastEffectiveKind == kind;
+            if (!same) _canvas.ActiveTool = kind;
+            _optionsRequested = showOptions || same && !_optionsRequested;
+            RefreshUiState();
         }
 
         public void AttachCanvas(AnnotationCanvas canvas)
         {
-            if (_canvas != null)
-            {
-                _canvas.StateChanged -= OnCanvasStateChanged;
-            }
+            DetachCanvas();
             _canvas = canvas;
             if (_canvas != null)
             {
                 _canvas.StateChanged += OnCanvasStateChanged;
+                _canvas.PreviewMouseLeftButtonDown += OnCanvasPress;
             }
             RefreshUiState();
         }
@@ -268,8 +175,16 @@ namespace Greenshot.Annotation
             if (_canvas != null)
             {
                 _canvas.StateChanged -= OnCanvasStateChanged;
+                _canvas.PreviewMouseLeftButtonDown -= OnCanvasPress;
                 _canvas = null;
+                _inspectedItem = null;
+                _optionsRequested = false;
             }
+        }
+
+        private void OnCanvasPress(object sender, MouseButtonEventArgs e)
+        {
+            if (_canvas.ActiveTool != AnnotationToolKind.Select) CloseOptions();
         }
 
         private void OnCanvasStateChanged()
@@ -282,25 +197,31 @@ namespace Greenshot.Annotation
             var activeTool = _canvas?.ActiveTool ?? AnnotationToolKind.Select;
             var selectedItem = _canvas?.SelectedItem;
 
+            var inspected = activeTool == AnnotationToolKind.Select ? selectedItem : null;
+            var effectiveKind = inspected?.Kind ?? activeTool;
+            var kindChanged = effectiveKind != _lastEffectiveKind;
+            if (kindChanged || !ReferenceEquals(inspected, _inspectedItem))
+            {
+                _optionsRequested = inspected != null;
+                _lastEffectiveKind = effectiveKind;
+                _inspectedItem = inspected;
+            }
+
             foreach (var kv in _toolButtons)
             {
-                kv.Value.Tag = kv.Key == activeTool ? "Active" : null;
+                string state = kv.Key == effectiveKind ? "Active" : null;
+                if (Equals(kv.Value.Tag, state)) continue;
+                kv.Value.Tag = state;
+                if (state != null) PorcelainMotion.Reveal(kv.Value, 80, 0.7);
             }
 
             BtnUndo.IsEnabled = _canvas?.CanUndo == true || _canvas?.IsEditingText == true;
             BtnRedo.IsEnabled = _canvas?.CanRedo == true;
 
-            AnnotationToolKind effectiveKind = activeTool != AnnotationToolKind.Select
-                ? activeTool
-                : (selectedItem != null ? selectedItem.Kind : AnnotationToolKind.Select);
-
-            bool shouldShowProps = effectiveKind != AnnotationToolKind.Select;
+            bool shouldShowProps = _optionsRequested && effectiveKind != AnnotationToolKind.Select;
             bool prevVisible = PropertyCapsule.Visibility == Visibility.Visible;
             PropertyCapsule.Visibility = shouldShowProps ? Visibility.Visible : Visibility.Collapsed;
-            if (shouldShowProps && !prevVisible)
-            {
-                PlayEntranceAnimation(PropertyCapsule, _expandUpward ? 4.0 : -4.0, 110);
-            }
+            if (shouldShowProps && (!prevVisible || kindChanged)) PorcelainMotion.Reveal(PropertyCapsule, 90);
 
             if (shouldShowProps && _canvas != null)
             {
@@ -366,15 +287,13 @@ namespace Greenshot.Annotation
                     Color activeColor = selectedItem != null && selectedItem.Kind != AnnotationToolKind.Obfuscate
                         ? selectedItem.StrokeColor
                         : _canvas.CurrentColor;
-                    for (int i = 0; i < _swatchButtons.Length; i++)
+                    foreach (var swatch in _swatchButtons)
                     {
-                        _swatchButtons[i].Tag = SwatchColors[i] == activeColor ? "Active" : null;
+                        swatch.Tag = ((SolidColorBrush)swatch.Background).Color == activeColor ? "Active" : null;
                     }
                 }
             }
 
-            bool kindChanged = _lastEffectiveKind != effectiveKind;
-            _lastEffectiveKind = effectiveKind;
             if (prevVisible != shouldShowProps || (shouldShowProps && kindChanged))
             {
                 LayoutMetricsChanged?.Invoke();
@@ -397,16 +316,21 @@ namespace Greenshot.Annotation
             return bestIdx;
         }
 
-        private void OnToolClick(object sender, RoutedEventArgs e)
+        private void OnToolClick(object sender, RoutedEventArgs e) => ChooseButton(sender, false);
+
+        private void OnToolRightClick(object sender, MouseButtonEventArgs e)
         {
-            if (_canvas == null || !(sender is Button btn)) return;
-            foreach (var kv in _toolButtons)
+            e.Handled = true;
+            ChooseButton(sender, true);
+        }
+
+        private void ChooseButton(object sender, bool showOptions)
+        {
+            foreach (var pair in _toolButtons)
             {
-                if (ReferenceEquals(kv.Value, btn))
-                {
-                    _canvas.ActiveTool = _canvas.ActiveTool == kv.Key ? AnnotationToolKind.Select : kv.Key;
-                    break;
-                }
+                if (!ReferenceEquals(sender, pair.Value)) continue;
+                ChooseTool(pair.Key, showOptions);
+                return;
             }
         }
 
@@ -468,15 +392,8 @@ namespace Greenshot.Annotation
 
         private void OnColorClick(object sender, RoutedEventArgs e)
         {
-            if (_canvas == null || !(sender is Button btn)) return;
-            for (int i = 0; i < _swatchButtons.Length; i++)
-            {
-                if (ReferenceEquals(_swatchButtons[i], btn))
-                {
-                    _canvas.CurrentColor = SwatchColors[i];
-                    break;
-                }
-            }
+            if (_canvas != null && sender is Button { Background: SolidColorBrush brush })
+                _canvas.CurrentColor = brush.Color;
         }
 
         private void OnUndoClick(object sender, RoutedEventArgs e) => _canvas?.Undo();

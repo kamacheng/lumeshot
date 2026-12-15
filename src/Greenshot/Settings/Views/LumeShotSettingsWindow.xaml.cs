@@ -1,11 +1,12 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Globalization;
+using System.Windows.Data;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -24,34 +25,54 @@ using Greenshot.Base.Native;
 using Greenshot.Base.Threading;
 using Greenshot.Base.Wpf;
 using Greenshot.Helpers;
+using Greenshot.Pin;
 using Greenshot.Recipes;
 using Greenshot.Recipes.Triggers;
 using Greenshot.Shell;
 using Greenshot.Views;
+using Greenshot.Styles;
 using log4net;
 
 namespace Greenshot.Settings.Views
 {
+    // Use the actual client area, including when DPI or the work area changes.
+    public sealed class BelowSize : IValueConverter
+    {
+        public double Limit { get; set; }
+
+        public object Convert(object value, Type targetType, object parameter, CultureInfo culture) =>
+            value is double length && length > 0 && length < Limit;
+
+        public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) =>
+            throw new NotSupportedException();
+    }
+
     /// <summary>
-    /// Plain Frame smoked-obsidian 3-tab settings panel for LumeShot (常规 · 快捷键 · 关于).
-    /// Instant-apply settings with live Win11 Windows.UI.Composition glass translucency and Snipaste-style hotkey recording.
+    /// Swiss viewfinder settings. Settings take effect when edited.
     /// </summary>
     public partial class LumeShotSettingsWindow : Window
     {
         private static readonly ILog Log = LogManager.GetLogger(typeof(LumeShotSettingsWindow));
+
+        private const int CompactWidth = 462;
+        private const int CompactHeight = 288;
+
+        // The short header is the first adaptation. Scale only if even that layout cannot fit.
+        private void FitClientArea(object sender, SizeChangedEventArgs e)
+        {
+            if (e.NewSize.Width <= 0 || e.NewSize.Height <= 0) return;
+            double fit = Math.Min(e.NewSize.Width / CompactWidth, e.NewSize.Height / CompactHeight);
+            ClientScale.ScaleX = ClientScale.ScaleY = Math.Min(1, fit);
+        }
 
         private readonly ICoreConfiguration _conf;
         private readonly Button[] _tabButtons;
         private readonly FrameworkElement[] _tabPages;
         private int _activeTabIndex;
         private bool _isLoading = true;
-        private bool _acrylicActive;
-        private CompositionGlassBackdrop _compositionBackdrop;
 
         // Active hotkey recording target ("Region", "Fullscreen", "QuickSaveFullscreen", "Pin") or null
         private string _recordingSlot;
-        private bool _checkingUpdate;
-        private string _pendingUpdateUrl;
 
         [StructLayout(LayoutKind.Sequential)]
         private struct NativePt
@@ -78,11 +99,15 @@ namespace Greenshot.Settings.Views
             _tabPages = new FrameworkElement[] { PageGeneral, PageHotkeys, PageAbout };
 
             Loaded += OnWindowLoaded;
+            Deactivated += (_, _) =>
+            {
+                HideMenu(false);
+                StopHotkeyRecording();
+            };
             PreviewKeyDown += OnWindowPreviewKeyDown;
-            ThemeManager.Instance.PaletteChanged += OnExternalPaletteChanged;
 
             LoadAllValues();
-            UpdateWindowTintBrush();
+            if (_readyUpdate != null) ShowReadyUpdate();
 
             if (!string.IsNullOrWhiteSpace(initialTabName))
             {
@@ -114,28 +139,14 @@ namespace Greenshot.Settings.Views
         protected override void OnSourceInitialized(EventArgs e)
         {
             base.OnSourceInitialized(e);
+            WindowFrameTheme.SetSquareCorners(this);
             CenterOnActiveMonitor();
-
-            int frost = Math.Max(0, Math.Min(100, _conf?.FrostStrength ?? 35));
-
-            _compositionBackdrop = new CompositionGlassBackdrop();
-            _acrylicActive = _compositionBackdrop.Attach(this, isDark: true, frost, squareCorners: true);
-            if (!_acrylicActive)
-            {
-                _compositionBackdrop.Dispose();
-                _compositionBackdrop = null;
-            }
-
-            UpdateWindowTintBrush();
-            Greenshot.Pin.PinManager.NotifyAppearanceChanged();
         }
 
         protected override void OnClosed(EventArgs e)
         {
+            _updateOperation?.Cancel();
             StopHotkeyRecording();
-            ThemeManager.Instance.PaletteChanged -= OnExternalPaletteChanged;
-            _compositionBackdrop?.Dispose();
-            _compositionBackdrop = null;
             SaveIniQuietly();
             base.OnClosed(e);
             PooledMemory.ReleaseWhenIdle(this);
@@ -143,38 +154,7 @@ namespace Greenshot.Settings.Views
 
         private void OnWindowLoaded(object sender, RoutedEventArgs e)
         {
-            int frost = Math.Max(0, Math.Min(100, _conf?.FrostStrength ?? 35));
-            if (_compositionBackdrop != null && _compositionBackdrop.IsCompositionActive)
-            {
-                _compositionBackdrop.Update(isDark: true, frost);
-                _compositionBackdrop.SyncBoundsAndZOrder(forceShow: true);
-            }
-            UpdateWindowTintBrush();
-
-            UpdateTabIndicator(_activeTabIndex, animate: false);
-
-            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-            InnerRoot.BeginAnimation(OpacityProperty, new DoubleAnimation(0.0, 1.0, TimeSpan.FromMilliseconds(150)) { EasingFunction = ease });
-            WindowScale.ScaleX = 1.0;
-            WindowScale.ScaleY = 1.0;
-        }
-
-        private void OnExternalPaletteChanged()
-        {
-            if (!IsLoaded)
-            {
-                return;
-            }
-
-            _ = Dispatcher.BeginInvoke(new Action(() =>
-            {
-                int frost = Math.Max(0, Math.Min(100, _conf?.FrostStrength ?? 35));
-                if (_compositionBackdrop != null && _compositionBackdrop.IsCompositionActive)
-                    _compositionBackdrop.Update(isDark: true, frost);
-                else
-                    WindowFrameTheme.UpdateFrostedTheme(this, isDark: true, frost);
-                UpdateWindowTintBrush();
-            }));
+            PorcelainMotion.Reveal(InnerRoot);
         }
 
         private void Header_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
@@ -188,86 +168,65 @@ namespace Greenshot.Settings.Views
 
         private void CloseButton_Click(object sender, RoutedEventArgs e) => Close();
 
-        private void TabButton_Click(object sender, RoutedEventArgs e)
+        private void TitleButton_Click(object sender, RoutedEventArgs e)
         {
             StopHotkeyRecording();
-            if (sender is Button btn && int.TryParse(btn.Tag?.ToString(), out int idx))
+            if (PageMenu.Visibility == Visibility.Visible)
             {
-                SwitchTab(idx, animate: true);
+                HideMenu();
+                return;
             }
+
+            PageMenu.Visibility = Visibility.Visible;
+            MenuChevron.RenderTransform = new ScaleTransform(1, -1);
+            _tabButtons[_activeTabIndex].Focus();
+            PorcelainMotion.Reveal(PageMenu, 85);
+        }
+
+        private void DismissPageMenu(object sender, MouseButtonEventArgs e)
+        {
+            e.Handled = true;
+            HideMenu();
+        }
+
+        private void HideMenu(bool focusTitle = true)
+        {
+            if (PageMenu.Visibility != Visibility.Visible) return;
+            PageMenu.Visibility = Visibility.Collapsed;
+            MenuChevron.RenderTransform = Transform.Identity;
+            if (focusTitle) TitleButton.Focus();
+        }
+
+        private void TabButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is Button button) SwitchTab(Array.IndexOf(_tabButtons, button), true);
         }
 
         private void SwitchTab(int index, bool animate)
         {
-            if (index < 0 || index >= _tabPages.Length)
-            {
-                index = 0;
-            }
-
+            HideMenu();
+            if (index < 0 || index >= _tabPages.Length) index = 0;
+            if (animate && _activeTabIndex == index) return;
+            StopHotkeyRecording();
             _activeTabIndex = index;
+            PageTitle.Text = (string)_tabButtons[index].Content;
+            HotkeyHintText.Visibility = index == 1 ? Visibility.Visible : Visibility.Collapsed;
             for (int i = 0; i < _tabPages.Length; i++)
             {
-                _tabPages[i].Visibility = i == index ? Visibility.Visible : Visibility.Collapsed;
+                bool current = i == index;
+                _tabPages[i].Visibility = current ? Visibility.Visible : Visibility.Collapsed;
+                _tabButtons[i].Tag = current ? "Current" : null;
             }
-
-            if (index == 2)
-            {
-                PopulateDisplaysAndPaths();
-            }
-
-            UpdateTabButtonForegrounds();
-            if (IsLoaded)
-            {
-                UpdateTabIndicator(index, animate);
-                if (animate)
+            if (index == 2) PopulateDisplaysAndPaths();
+            if (!IsLoaded || !animate) return;
+            PorcelainMotion.Reveal(_tabPages[index], 90, 0.7);
+            if (!SystemParameters.ClientAreaAnimation) return;
+            SunPosition.BeginAnimation(TranslateTransform.XProperty,
+                new DoubleAnimation(-7, 0, TimeSpan.FromMilliseconds(145))
                 {
-                    var page = _tabPages[index];
-                    page.RenderTransform = new TranslateTransform(0, 5);
-                    var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-                    page.BeginAnimation(OpacityProperty, new DoubleAnimation(0.0, 1.0, TimeSpan.FromMilliseconds(150)) { EasingFunction = ease });
-                    ((TranslateTransform)page.RenderTransform).BeginAnimation(TranslateTransform.YProperty,
-                        new DoubleAnimation(5, 0, TimeSpan.FromMilliseconds(150)) { EasingFunction = ease });
-                }
-            }
-        }
-
-        private void UpdateTabButtonForegrounds()
-        {
-            var activeBrush = (Brush)Resources["PfTextPrimary"];
-            var mutedBrush = (Brush)Resources["PfTextMuted"];
-            for (int i = 0; i < _tabButtons.Length; i++)
-            {
-                _tabButtons[i].Foreground = i == _activeTabIndex ? activeBrush : mutedBrush;
-                _tabButtons[i].FontWeight = i == _activeTabIndex ? FontWeights.SemiBold : FontWeights.Medium;
-            }
-        }
-
-        private void UpdateTabIndicator(int index, bool animate)
-        {
-            if (index < 0 || index >= _tabButtons.Length)
-            {
-                return;
-            }
-
-            var btn = _tabButtons[index];
-            btn.UpdateLayout();
-            var origin = btn.TranslatePoint(new Point(0, 0), TabHeaderPanel);
-            double textWidth = Math.Max(22, btn.ActualWidth - btn.Padding.Right);
-            double targetX = origin.X;
-
-            if (!animate)
-            {
-                TabIndicator.BeginAnimation(WidthProperty, null);
-                TabIndicatorTransform.BeginAnimation(TranslateTransform.XProperty, null);
-                TabIndicator.Width = textWidth;
-                TabIndicatorTransform.X = targetX;
-                return;
-            }
-
-            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-            var dur = TimeSpan.FromMilliseconds(180);
-            TabIndicator.BeginAnimation(WidthProperty, new DoubleAnimation(TabIndicator.ActualWidth, textWidth, dur) { EasingFunction = ease });
-            TabIndicatorTransform.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(TabIndicatorTransform.X, targetX, dur) { EasingFunction = ease });
+                    EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
+                    FillBehavior = FillBehavior.Stop
+                });
         }
 
         #region Load & Persist Settings
@@ -277,10 +236,9 @@ namespace Greenshot.Settings.Views
             _isLoading = true;
             try
             {
-                // Tab 0: General (Dark-only, OSD always on, silent capture)
-                int frost = Math.Max(0, Math.Min(100, _conf.FrostStrength));
-                FrostSlider.Value = frost;
-                FrostValueText.Text = $"{frost}";
+                TogglePinsKey.Text = PinManager.ToggleVisibilityShortcut;
+                RestorePinKey.Text = PinManager.RestoreShortcut;
+                PassThroughKey.Text = PinManager.ClickThroughShortcut;
 
                 AutostartSwitch.IsChecked = StartupHelper.IsAutostartEnabled();
 
@@ -309,11 +267,7 @@ namespace Greenshot.Settings.Views
                 FormatJpgRadio.IsChecked = isJpg;
                 FormatPngRadio.IsChecked = !isJpg;
 
-                // Tab 1: Hotkeys
                 RefreshHotkeyButtons();
-
-                // Tab 2: About
-                PopulateDisplaysAndPaths();
             }
             finally
             {
@@ -326,13 +280,14 @@ namespace Greenshot.Settings.Views
             string rendered = OutputTemplates.RenderFolder(_conf.OutputDirectory, VariableScope.Empty, out _);
             string full = string.IsNullOrWhiteSpace(rendered) ? (_conf.OutputDirectory ?? string.Empty) : rendered;
             SaveFolderText.Text = FormatCompactFolderPath(full);
-            BrowseFolderBtn.ToolTip = full;
+            BrowseFolderBtn.ToolTip = $"更改保存位置\n{full}";
         }
 
         private static string FormatCompactFolderPath(string path)
         {
             if (string.IsNullOrWhiteSpace(path)) return "未设置";
             string trimmed = path.TrimEnd('\\', '/');
+            if (string.Equals(Path.GetPathRoot(path), path, StringComparison.OrdinalIgnoreCase)) return path;
             string leaf = Path.GetFileName(trimmed);
             string parentDir = Path.GetDirectoryName(trimmed);
             string parent = string.IsNullOrEmpty(parentDir) ? string.Empty : Path.GetFileName(parentDir.TrimEnd('\\', '/'));
@@ -364,48 +319,17 @@ namespace Greenshot.Settings.Views
 
         #region Tab 0 Handlers (General)
 
-        private void FrostSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
-        {
-            int val = (int)Math.Round(e.NewValue);
-            if (FrostValueText != null)
-            {
-                FrostValueText.Text = $"{val}";
-            }
-
-            if (_isLoading || _conf == null) return;
-
-            _conf.FrostStrength = val;
-            if (_compositionBackdrop != null && _compositionBackdrop.IsCompositionActive)
-                _compositionBackdrop.Update(isDark: true, val);
-            else
-                WindowFrameTheme.UpdateFrostedTheme(this, isDark: true, val);
-            UpdateWindowTintBrush();
-            Greenshot.Pin.PinManager.NotifyAppearanceChanged();
-        }
-
-        private void FrostSlider_SaveTrigger(object sender, MouseButtonEventArgs e)
-        {
-            if (!_isLoading)
-            {
-                SaveIniQuietly();
-            }
-        }
-
         private void AutostartSwitch_Click(object sender, RoutedEventArgs e)
         {
             if (_isLoading) return;
 
             bool enable = AutostartSwitch.IsChecked == true;
-            if (enable)
-            {
-                StartupHelper.EnableAutostart();
-                CinemaOsdWindow.ShowMessage("已开启开机静默自启动");
-            }
-            else
-            {
-                StartupHelper.DisableAutostart();
-                CinemaOsdWindow.ShowMessage("已关闭开机自启动");
-            }
+            if (enable) StartupHelper.EnableAutostart();
+            else StartupHelper.DisableAutostart();
+
+            AutostartSwitch.IsChecked = StartupHelper.IsAutostartEnabled();
+            if (AutostartSwitch.IsChecked != enable)
+                CinemaOsdWindow.ShowMessage("未能更改开机启动设置");
         }
 
         private void TrayClickRadio_Checked(object sender, RoutedEventArgs e)
@@ -477,19 +401,25 @@ namespace Greenshot.Settings.Views
             if (_recordingSlot == null)
             {
                 HotkeyHintText.Text = anyConflict
-                    ? "● 橙色按键表示已被其他程序占用，点击重新录入 · Esc 取消 · Backspace 清空"
-                    : "点击按键框录入 · Esc 取消 · Backspace 清空";
-                if (anyConflict)
-                {
-                    var warnFg = new SolidColorBrush(Color.FromArgb(0xEE, 0xFF, 0xA8, 0x4C));
-                    warnFg.Freeze();
-                    HotkeyHintText.Foreground = warnFg;
-                }
-                else
-                {
-                    HotkeyHintText.Foreground = (Brush)Resources["PfTextMuted"];
-                }
+                    ? "标红的快捷键冲突，点击更改"
+                    : string.Empty;
+                HotkeyHintText.Foreground = (Brush)Resources[anyConflict ? "Warn" : "MutedInk"];
             }
+        }
+
+        private string FindConflict(string slot, string hotkey)
+        {
+            var chord = HotkeySequence.Parse(hotkey);
+            if (chord.IsEmpty) return null;
+            bool Matches(string other) => chord.Equals(HotkeySequence.Parse(other));
+            if (slot != "Region" && Matches(_conf.RegionHotkey)) return "区域截图";
+            if (slot != "Fullscreen" && Matches(_conf.FullscreenHotkey)) return "全屏截图";
+            if (slot != "QuickSaveFullscreen" && Matches(_conf.QuickSaveFullscreenHotkey)) return "全屏快存";
+            if (slot != "Pin" && Matches(_conf.ClipboardHotkey)) return "贴到桌面";
+            if (Matches(PinManager.ToggleVisibilityShortcut)) return "显隐贴图";
+            if (Matches(PinManager.RestoreShortcut)) return "恢复贴图";
+            if (Matches(PinManager.ClickThroughShortcut)) return "贴图穿透";
+            return null;
         }
 
         private bool SetKeycapText(Button btn, string hotkey, string slot, string recipeId)
@@ -497,9 +427,9 @@ namespace Greenshot.Settings.Views
             bool isRecording = string.Equals(_recordingSlot, slot, StringComparison.Ordinal);
             if (isRecording)
             {
-                btn.Content = "按下组合键...";
-                btn.Background = (Brush)Resources["PfKeycapRecordingBg"];
-                btn.BorderBrush = (Brush)Resources["PfAccentBar"];
+                btn.Content = "请按键…";
+                btn.Background = (Brush)Resources["Wash"];
+                btn.Foreground = (Brush)Resources["Accent"];
                 btn.ToolTip = "按下新快捷键，Esc 取消";
                 return false;
             }
@@ -513,7 +443,7 @@ namespace Greenshot.Settings.Views
                 try
                 {
                     var trigger = TriggerManager.Instance.FindHotkeyTriggerForRecipe(recipeId);
-                    conflict = trigger?.IsRegistrationFailed == true;
+                    conflict = trigger?.IsRegistrationFailed == true || FindConflict(slot, hotkey) != null;
                 }
                 catch
                 {
@@ -521,23 +451,14 @@ namespace Greenshot.Settings.Views
                 }
             }
 
-            btn.Content = isEmpty ? "未设置" : (conflict ? $"● {display}" : display);
-            if (conflict)
-            {
-                var bg = new SolidColorBrush(Color.FromArgb(0x24, 0xFF, 0x9F, 0x0A));
-                bg.Freeze();
-                var bd = new SolidColorBrush(Color.FromArgb(0xCC, 0xFF, 0x9F, 0x0A));
-                bd.Freeze();
-                btn.Background = bg;
-                btn.BorderBrush = bd;
-                btn.ToolTip = $"快捷键 {display} 已被其他程序占用，点击重新录入";
-            }
-            else
-            {
-                btn.Background = (Brush)Resources["PfKeycapBg"];
-                btn.BorderBrush = (Brush)Resources["PfKeycapBorder"];
-                btn.ToolTip = "点击录入快捷键";
-            }
+            // Keep the full chord in the accessible description even when the row uses tight spacing.
+            string compact = display?.Length > 13 ? display.Replace(" + ", "+") : display;
+            System.Windows.Automation.AutomationProperties.SetHelpText(btn, isEmpty ? "未设置" : display);
+            btn.Content = isEmpty ? "未设置" : compact;
+            btn.Background = conflict ? (Brush)Resources["Wash"] : Brushes.Transparent;
+            btn.Foreground = (Brush)Resources[conflict ? "Warn" : "Ink"];
+            btn.ToolTip = conflict ? $"{display} 存在冲突，点击更改"
+                : isEmpty ? "点击录入快捷键" : $"{display} · 点击更改";
             return conflict;
         }
 
@@ -556,7 +477,8 @@ namespace Greenshot.Settings.Views
 
             _recordingSlot = slot;
             HotkeyManager.IsPaused = true;
-            HotkeyHintText.Text = "正在录入快捷键：请按下目标键或组合键 · Esc 取消 · Backspace 清空";
+            HotkeyHintText.Foreground = (Brush)Resources["Accent"];
+            HotkeyHintText.Text = "按新组合键　Esc 取消　Del 清空";
             RefreshHotkeyButtons();
         }
 
@@ -569,7 +491,6 @@ namespace Greenshot.Settings.Views
 
             _recordingSlot = null;
             HotkeyManager.IsPaused = false;
-            HotkeyHintText.Text = "点击按键框录入 · Esc 取消 · Backspace 清空";
             RefreshHotkeyButtons();
         }
 
@@ -582,7 +503,21 @@ namespace Greenshot.Settings.Views
                 if (key == Key.Escape)
                 {
                     e.Handled = true;
-                    Close();
+                    if (PageMenu.Visibility == Visibility.Visible) HideMenu();
+                    else Close();
+                }
+                else if (key == Key.Tab && Keyboard.Modifiers.HasFlag(ModifierKeys.Control))
+                {
+                    e.Handled = true;
+                    int direction = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) ? -1 : 1;
+                    SwitchTab((_activeTabIndex + _tabPages.Length + direction) % _tabPages.Length, true);
+                }
+                else if (PageMenu.Visibility == Visibility.Visible && (key == Key.Up || key == Key.Down))
+                {
+                    e.Handled = true;
+                    int current = Array.FindIndex(_tabButtons, button => button.IsKeyboardFocused);
+                    if (current < 0) current = _activeTabIndex;
+                    _tabButtons[(current + (key == Key.Up ? -1 : 1) + _tabButtons.Length) % _tabButtons.Length].Focus();
                 }
                 return;
             }
@@ -624,7 +559,7 @@ namespace Greenshot.Settings.Views
             var sequence = HotkeySequence.FromChord(chord);
             if (!sequence.Validate(out _))
             {
-                HotkeyHintText.Text = "普通字母/数字键需搭配 Ctrl / Alt / Win 修饰键（F1–F12 / PrintScreen 可单独使用）";
+                HotkeyHintText.Text = "请同时按住 Ctrl、Alt 或 Win";
                 return;
             }
 
@@ -633,45 +568,75 @@ namespace Greenshot.Settings.Views
 
         private void ApplyRecordedHotkey(string slot, string hotkeyValue)
         {
-            switch (slot)
+            string conflict = FindConflict(slot, hotkeyValue);
+            if (conflict != null)
             {
-                case "Region": _conf.RegionHotkey = hotkeyValue; break;
-                case "Fullscreen": _conf.FullscreenHotkey = hotkeyValue; break;
-                case "QuickSaveFullscreen": _conf.QuickSaveFullscreenHotkey = hotkeyValue; break;
-                case "Pin": _conf.ClipboardHotkey = hotkeyValue; break;
+                HotkeyHintText.Foreground = (Brush)Resources["Warn"];
+                HotkeyHintText.Text = $"与{conflict}冲突，请换一个组合键";
+                var button = slot switch
+                {
+                    "Region" => HotkeyRegionBtn,
+                    "Fullscreen" => HotkeyFullscreenBtn,
+                    "QuickSaveFullscreen" => HotkeyQuickSaveFullscreenBtn,
+                    _ => HotkeyPinBtn
+                };
+                button.Content = HotkeyManager.GetLocalizedHotkeyStringFromString(hotkeyValue);
+                button.ToolTip = HotkeyHintText.Text;
+                return;
+            }
+
+            var (previous, recipe, assign) = GetHotkeyBinding(slot);
+            assign(hotkeyValue);
+            bool synced = SyncHotkeysLive();
+            if (!synced || TriggerManager.Instance.FindHotkeyTriggerForRecipe(recipe)?.IsRegistrationFailed == true)
+            {
+                assign(previous);
+                SyncHotkeysLive();
+                HotkeyHintText.Foreground = (Brush)Resources["Warn"];
+                HotkeyHintText.Text = "未能生效，原按键已保留";
+                return;
             }
 
             StopHotkeyRecording();
             SaveIniQuietly();
-            SyncHotkeysLive();
-            CinemaOsdWindow.ShowMessage(string.IsNullOrEmpty(hotkeyValue) ? "快捷键已清除" : $"快捷键已更新 · {hotkeyValue}");
+        }
+
+        private (string Previous, string Recipe, Action<string> Assign) GetHotkeyBinding(string slot)
+        {
+            switch (slot)
+            {
+                case "Region": return (_conf.RegionHotkey, RecipeManager.RecipeIdRegion, value => _conf.RegionHotkey = value);
+                case "Fullscreen": return (_conf.FullscreenHotkey, RecipeManager.RecipeIdFullScreen, value => _conf.FullscreenHotkey = value);
+                case "QuickSaveFullscreen": return (_conf.QuickSaveFullscreenHotkey, RecipeManager.RecipeIdQuickSaveFullScreen, value => _conf.QuickSaveFullscreenHotkey = value);
+                case "Pin": return (_conf.ClipboardHotkey, RecipeManager.RecipeIdClipboard, value => _conf.ClipboardHotkey = value);
+                default: throw new ArgumentOutOfRangeException(nameof(slot));
+            }
         }
 
         private void ResetHotkeys_Click(object sender, RoutedEventArgs e)
         {
             StopHotkeyRecording();
             _conf.RegionHotkey = "F1";
-            _conf.WindowHotkey = string.Empty;
             _conf.FullscreenHotkey = "Alt + F1";
             _conf.QuickSaveFullscreenHotkey = "F12";
-            _conf.LastregionHotkey = string.Empty;
             _conf.ClipboardHotkey = "F3";
             SaveIniQuietly();
             SyncHotkeysLive();
             RefreshHotkeyButtons();
-            CinemaOsdWindow.ShowMessage("已恢复默认快捷键");
         }
 
-        private static void SyncHotkeysLive()
+        private static bool SyncHotkeysLive()
         {
             try
             {
                 TriggerManager.Instance.SyncRecipeTriggers(RecipeManager.Instance.GetAllRecipes());
                 SimpleServiceProvider.Current.GetInstance<IGreenshotShell>(isOptional: true)?.UpdateUi();
+                return true;
             }
             catch (Exception ex)
             {
                 Log.Warn("Failed to sync recipe hotkeys", ex);
+                return false;
             }
         }
 
@@ -680,88 +645,15 @@ namespace Greenshot.Settings.Views
 
         #endregion
 
-        #region Tab 3 Handlers (About & On-Demand Update Check)
+        #region Tab 2 Handlers (About & On-Demand Update Check)
 
         private void PopulateDisplaysAndPaths()
         {
             string ver = LumeShotUpdateChecker.GetCurrentVersionText();
-            VersionSubtitleText.Text = $"v{ver} · Windows 11 轻量截屏与贴图";
+            VersionSubtitleText.Text = $"v{ver}";
 
             string cfgDir = IniConfigRegistry.Get()?.OverrideDirectory ?? AppContext.BaseDirectory;
             OpenConfigFolderBtn.ToolTip = Path.Combine(cfgDir, "lumeshot.ini");
-        }
-
-        private void CheckUpdateBtn_Click(object sender, RoutedEventArgs e)
-        {
-            if (_checkingUpdate) return;
-
-            if (!string.IsNullOrEmpty(_pendingUpdateUrl))
-            {
-                OpenUrl(_pendingUpdateUrl);
-                return;
-            }
-
-            CheckUpdateAsync().FireAndLog("Check LumeShot updates", Log);
-        }
-
-        private async Task CheckUpdateAsync()
-        {
-            _checkingUpdate = true;
-            CheckUpdateBtn.IsEnabled = false;
-            CheckUpdateBtn.Content = "检查中…";
-            UpdateStatusText.Text = "正在连接 GitHub 获取最新版本…";
-            UpdateStatusText.Foreground = (Brush)Resources["PfTextMuted"];
-
-            try
-            {
-                var result = await LumeShotUpdateChecker.CheckLatestAsync();
-                if (!IsLoaded) return;
-
-                switch (result.Status)
-                {
-                    case UpdateCheckStatus.UpdateAvailable:
-                        _pendingUpdateUrl = result.DownloadUrl;
-                        UpdateStatusText.Text = $"发现新版本 v{result.LatestVersion}（当前 v{result.CurrentVersion}）";
-                        UpdateStatusText.Foreground = (Brush)Resources["PfTextPrimary"];
-                        CheckUpdateBtn.Content = "前往下载";
-                        break;
-
-                    case UpdateCheckStatus.UpToDate:
-                        UpdateStatusText.Text = $"已是最新版本 (v{result.CurrentVersion})";
-                        UpdateStatusText.Foreground = (Brush)Resources["PfTextSecondary"];
-                        CheckUpdateBtn.Content = "检查更新";
-                        break;
-
-                    case UpdateCheckStatus.NoReleaseYet:
-                        UpdateStatusText.Text = $"当前为最新本地版本 (v{result.CurrentVersion})";
-                        UpdateStatusText.Foreground = (Brush)Resources["PfTextSecondary"];
-                        CheckUpdateBtn.Content = "检查更新";
-                        break;
-
-                    default:
-                        UpdateStatusText.Text = "暂时无法连接 GitHub，请稍后重试";
-                        UpdateStatusText.Foreground = (Brush)Resources["PfTextMuted"];
-                        CheckUpdateBtn.Content = "重试";
-                        break;
-                }
-            }
-            catch (Exception ex)
-            {
-                Log.Debug("Update check failed", ex);
-                if (IsLoaded)
-                {
-                    UpdateStatusText.Text = "暂时无法连接 GitHub，请稍后重试";
-                    CheckUpdateBtn.Content = "重试";
-                }
-            }
-            finally
-            {
-                _checkingUpdate = false;
-                if (IsLoaded)
-                {
-                    CheckUpdateBtn.IsEnabled = true;
-                }
-            }
         }
 
         private void OpenGitHub_Click(object sender, RoutedEventArgs e)
@@ -814,32 +706,7 @@ namespace Greenshot.Settings.Views
 
         #endregion
 
-        #region Plain Frame Obsidian Dark Glass Resources
-
-        private void UpdateWindowTintBrush()
-        {
-            if (!_acrylicActive)
-            {
-                SetBrush("PfWindowBg", Color.FromRgb(0x16, 0x16, 0x1A));
-                return;
-            }
-
-            // CompositionGlassBackdrop renders GPU GaussianBlur + smoked obsidian tint directly behind this transparent WPF layer;
-            // WPF adds only an ultra-delicate top specular sheen + 1/255 alpha hit-test surface.
-            var sheen = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(0, 1) };
-            sheen.GradientStops.Add(new GradientStop(Color.FromArgb(0x14, 0xFF, 0xFF, 0xFF), 0.0));
-            sheen.GradientStops.Add(new GradientStop(Color.FromArgb(0x03, 0xFF, 0xFF, 0xFF), 0.18));
-            sheen.GradientStops.Add(new GradientStop(Color.FromArgb(0x01, 0x00, 0x00, 0x00), 1.0));
-            sheen.Freeze();
-            Resources["PfWindowBg"] = sheen;
-        }
-
-        private void SetBrush(string key, Color color)
-        {
-            var brush = new SolidColorBrush(color);
-            brush.Freeze();
-            Resources[key] = brush;
-        }
+        #region Window appearance and placement
 
         private void TrySetWindowIcon()
         {
@@ -887,8 +754,18 @@ namespace Greenshot.Settings.Views
                     monScale = dpiX / 96.0;
                 }
 
-                int pw = Math.Min(work.Width, (int)Math.Round(Width * monScale));
-                int ph = Math.Min(work.Height, (int)Math.Round(Height * monScale));
+                int inset = (int)Math.Round(12 * monScale);
+                // Keep the compact layout fully visible before reserving space around the window.
+                int Fit(double desired, int available, int minimum) => Math.Min(available,
+                    Math.Min((int)Math.Round(desired * monScale), Math.Max((int)Math.Ceiling(minimum * monScale), available - 2 * inset)));
+                int pw = Fit(Width, work.Width, CompactWidth);
+                int ph = Fit(Height, work.Height, CompactHeight);
+                double clientFit = Math.Min(pw / (CompactWidth * monScale), ph / (CompactHeight * monScale));
+                if (clientFit < 1)
+                {
+                    pw = Math.Min(pw, (int)Math.Round(Width * monScale * clientFit));
+                    ph = Math.Min(ph, (int)Math.Round(Height * monScale * clientFit));
+                }
                 int px = work.Left + (work.Width - pw) / 2;
                 int py = work.Top + (work.Height - ph) / 2;
 
@@ -896,7 +773,6 @@ namespace Greenshot.Settings.Views
                 if (hwnd != IntPtr.Zero)
                 {
                     const uint swpFlags = 0x0004 | 0x0010; // SWP_NOZORDER | SWP_NOACTIVATE
-                    SetWindowPos(hwnd, IntPtr.Zero, px, py, pw, ph, swpFlags);
                     SetWindowPos(hwnd, IntPtr.Zero, px, py, pw, ph, swpFlags);
                 }
                 else

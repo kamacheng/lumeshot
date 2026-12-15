@@ -11,7 +11,7 @@
         ShowInTaskbar="False"
         ShowActivated="False"
         Topmost="True"
-        WindowStartupLocation="Manual"
+        WindowStartupLocation="Manual" Left="-32000" Top="-32000"
         UseLayoutRounding="True"
         SnapsToDevicePixels="True"
         RenderOptions.EdgeMode="Unspecified"

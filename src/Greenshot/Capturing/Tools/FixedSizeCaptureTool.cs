@@ -552,7 +552,7 @@ namespace Greenshot.Capturing.Tools
             {
                 drawingContext.DrawText(label, new Point(boxLeft, top));
                 var box = new Rect(boxLeft + 0.5, top + labelHeight + boxPadding + 0.5, boxWidth - 1, boxHeight - 1);
-                drawingContext.DrawRoundedRectangle(style.KeyCapBackground, active ? activeBorder : border, box, style.Scale(3), style.Scale(3));
+                drawingContext.DrawRectangle(style.KeyCapBackground, active ? activeBorder : border, box);
                 drawingContext.DrawText(text, new Point(boxLeft + boxPadding, box.Top + (box.Height - text.Height) / 2));
             }
             DrawBox(widthLabel, widthText, left, !_typingHeight);

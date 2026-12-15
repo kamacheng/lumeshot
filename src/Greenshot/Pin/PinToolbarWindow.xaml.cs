@@ -2,7 +2,7 @@ using System;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
-using System.Windows.Media;
+using System.Windows.Data;
 using Greenshot.Annotation;
 
 namespace Greenshot.Pin
@@ -55,15 +55,30 @@ namespace Greenshot.Pin
         [DllImport("shcore.dll")]
         private static extern int GetDpiForMonitor(IntPtr hmonitor, int dpiType, out uint dpiX, out uint dpiY);
 
+        private PinToolbarWindow _options;
+        public FloatingToolbar FloatingToolbar { get; }
+
+        private PinToolbarWindow(FrameworkElement panel, Window owner)
+        {
+            InitializeComponent();
+            PanelHost.Content = panel;
+            Owner = owner;
+            SetBinding(TopmostProperty, new Binding(nameof(Topmost)) { Source = owner });
+        }
+
         public PinToolbarWindow(AnnotationCanvas canvas)
         {
             InitializeComponent();
-            Toolbar.ShowPinButton = false;
-            Toolbar.ConfirmLabel = "完成";
-            Toolbar.AttachCanvas(canvas);
+            FloatingToolbar = new FloatingToolbar();
+            FloatingToolbar.DetachForPin();
+            FloatingToolbar.AttachCanvas(canvas);
+            PanelHost.Content = FloatingToolbar.CommandBar;
+            IsVisibleChanged += (_, _) =>
+            {
+                if (IsVisible) return;
+                if (_options?.IsVisible == true) _options.Hide();
+            };
         }
-
-        public FloatingToolbar FloatingToolbar => Toolbar;
 
         protected override void OnSourceInitialized(EventArgs e)
         {
@@ -77,7 +92,7 @@ namespace Greenshot.Pin
         }
 
         /// <summary>
-        /// Positions the toolbar neatly below (or above if near screen bottom) the pinned window in exact physical screen pixels (mixed-DPI safe).
+        /// Arranges each panel relative to the pin on its current monitor.
         /// </summary>
         public void RepositionRelativeTo(Window pinWindow, double shadowPad)
         {
@@ -107,56 +122,38 @@ namespace Greenshot.Pin
             }
 
             var work = System.Windows.Forms.Screen.FromPoint(new System.Drawing.Point(centerScreenX, centerScreenY)).WorkingArea;
-            int padPx = (int)Math.Round(shadowPad * monScale);
-            int contentTop = pinRect.Top + padPx;
-            int contentRight = pinRect.Right - padPx;
-            int contentBottom = pinRect.Bottom - padPx;
+            var selection = new Rect(
+                (pinRect.Left - work.Left) / monScale + shadowPad,
+                (pinRect.Top - work.Top) / monScale + shadowPad,
+                Math.Max(1, (pinRect.Right - pinRect.Left) / monScale - shadowPad * 2),
+                Math.Max(1, (pinRect.Bottom - pinRect.Top) / monScale - shadowPad * 2));
+            bool showOptions = FloatingToolbar.PropertyCapsule.Visibility == Visibility.Visible;
+            var layout = FloatingToolbar.GetLayout(selection, new Size(work.Width / monScale, work.Height / monScale));
 
-            int outerPadX = (int)Math.Round(14.0 * monScale);
-            int outerPadTop = (int)Math.Round(10.0 * monScale);
-            int outerPadBottom = (int)Math.Round(18.0 * monScale);
-            int gap = (int)Math.Round(8.0 * monScale);
-            int edge = (int)Math.Round(6.0 * monScale);
-
-            bool fitsBelow = contentBottom + gap + (int)Math.Round(88.0 * monScale) <= work.Bottom;
-            Toolbar.ExpandUpward = !fitsBelow;
-            UpdateLayout();
-
-            double tbDipW = ActualWidth > 0 ? ActualWidth : DesiredSize.Width;
-            double tbDipH = ActualHeight > 0 ? ActualHeight : DesiredSize.Height;
-            int tbW = (int)Math.Round(tbDipW * monScale);
-            int tbH = (int)Math.Round(tbDipH * monScale);
-
-            int targetX = contentRight - (tbW - outerPadX);
-            if (targetX + outerPadX < work.Left + edge)
+            void MovePanel(PinToolbarWindow window, Rect rect)
             {
-                targetX = work.Left + edge - outerPadX;
-            }
-            if (targetX + tbW - outerPadX > work.Right - edge)
-            {
-                targetX = work.Right - edge - tbW + outerPadX;
+                if (!window.IsVisible) window.Show();
+                var hwnd = new WindowInteropHelper(window).Handle;
+                int x = work.Left + (int)Math.Round((rect.Left - window.PanelHost.Margin.Left) * monScale);
+                int y = work.Top + (int)Math.Round((rect.Top - window.PanelHost.Margin.Top) * monScale);
+                SetWindowPos(hwnd, IntPtr.Zero, x, y, 0, 0, SwpNoSize | SwpNoZOrder | SwpNoActivate);
             }
 
-            int targetY;
-            if (fitsBelow)
+            MovePanel(this, layout.Bar);
+            if (showOptions)
             {
-                targetY = contentBottom + gap - outerPadTop;
+                _options ??= new PinToolbarWindow(FloatingToolbar.PropertyCapsule, this);
+                MovePanel(_options, layout.Options);
             }
-            else if (contentTop - gap - (tbH - outerPadTop - outerPadBottom) >= work.Top + edge)
+            else if (_options?.IsVisible == true)
             {
-                targetY = contentTop - gap - (tbH - outerPadBottom);
+                _options.Hide();
             }
-            else
-            {
-                targetY = work.Bottom - tbH + outerPadBottom - gap;
-            }
-
-            SetWindowPos(tbHwnd, IntPtr.Zero, targetX, targetY, 0, 0, SwpNoSize | SwpNoZOrder | SwpNoActivate);
         }
 
         protected override void OnClosed(EventArgs e)
         {
-            Toolbar.DetachCanvas();
+            FloatingToolbar?.DetachCanvas();
             base.OnClosed(e);
         }
     }

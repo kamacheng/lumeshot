@@ -151,19 +151,19 @@ namespace Greenshot.Shell
         private ContextMenu Build()
         {
             var conf = CoreConfig;
-            var menu = ThemedMenu.CreateContextMenu();
+            var menu = ThemedMenu.CreateContextMenu(followTaskbar: true);
             var triggerManager = SimpleServiceProvider.Current.GetInstance<ITriggerManager>(isOptional: true) as TriggerManager ?? TriggerManager.Instance;
 
             // Core LumeShot capture & pin actions with crisp monochrome vector glyphs
             AddRecipeMenuItem(menu, triggerManager, RecipeManager.RecipeIdRegion, "截图", conf.RegionHotkey,
-                "M 2,5 V 2 H 5 M 11,2 H 14 V 5 M 14,11 V 14 H 11 M 5,14 H 2 V 11 M 5,8 H 11 M 8,5 V 11");
+                "Menu.capture");
             AddRecipeMenuItem(menu, triggerManager, RecipeManager.RecipeIdFullScreen, "全屏截图", conf.FullscreenHotkey,
-                "M 2,3.5 H 14 V 11.5 H 2 Z M 5.5,14 H 10.5 M 8,11.5 V 14");
+                "Menu.full");
             AddRecipeMenuItem(menu, triggerManager, RecipeManager.RecipeIdQuickSaveFullScreen, "全屏快存", conf.QuickSaveFullscreenHotkey,
-                "M 2,3 H 14 V 11 H 2 Z M 8,5 V 13.5 M 5.5,11 L 8,13.5 L 10.5,11");
+                "Menu.quick");
 
             var pinItem = AddVectorItem(menu, "贴图",
-                "M 5.5,2.5 H 10.5 L 9.8,6.5 L 12,8.5 V 9.8 H 4 V 8.5 L 6.2,6.5 Z M 8,9.8 V 14",
+                "Menu.pin",
                 () => PinManager.PinFromClipboard());
             if (!string.IsNullOrWhiteSpace(conf.ClipboardHotkey))
             {
@@ -177,40 +177,40 @@ namespace Greenshot.Shell
                 {
                     var hideItem = AddVectorItem(menu,
                         PinManager.AreAllHidden ? $"显示全部贴图 ({PinManager.ActiveCount})" : $"隐藏全部贴图 ({PinManager.ActiveCount})",
-                        "M 2,8 C 4,4.5 12,4.5 14,8 C 12,11.5 4,11.5 2,8 Z M 8,6.5 A 1.5,1.5 0 1 0 8,9.5 A 1.5,1.5 0 1 0 8,6.5",
+                        "Menu.see",
                         PinManager.ToggleHideShowAll);
-                    hideItem.InputGestureText = "Shift+F3";
+                    hideItem.InputGestureText = PinManager.ToggleVisibilityShortcut;
 
                     if (PinManager.AnyClickThrough)
                     {
                         var passItem = AddVectorItem(menu, "解除全部鼠标穿透",
-                            "M 3,3 L 13,13 M 4,8 H 12",
+                            "Menu.pass",
                             PinManager.ToggleClickThroughAll);
-                        passItem.InputGestureText = "Alt+F3";
+                        passItem.InputGestureText = PinManager.ClickThroughShortcut;
                     }
 
                     AddVectorItem(menu, "关闭全部贴图",
-                        "M 4,4 L 12,12 M 12,4 L 4,12",
+                        "Menu.close",
                         () => PinManager.CloseAll(archive: true));
                 }
 
                 if (PinManager.RestorableCount > 0)
                 {
                     var restoreItem = AddVectorItem(menu, $"还原贴图 ({PinManager.RestorableCount})",
-                        "M 3.5,7.5 A 4.8,4.8 0 1 1 5.5,11.8 M 3.5,4 V 7.5 H 7",
+                        "Menu.reset",
                         PinManager.RestoreLastClosed);
-                    restoreItem.InputGestureText = "Ctrl+Shift+F3";
+                    restoreItem.InputGestureText = PinManager.RestoreShortcut;
                 }
             }
 
             menu.Items.Add(ThemedMenu.CreateSeparator());
 
             AddVectorItem(menu, "设置",
-                "M 8,5.4 A 2.6,2.6 0 1 0 8,10.6 A 2.6,2.6 0 1 0 8,5.4 M 8,2 V 3.6 M 8,12.4 V 14 M 2,8 H 3.6 M 12.4,8 H 14 M 3.8,3.8 L 4.9,4.9 M 11.1,11.1 L 12.2,12.2 M 12.2,3.8 L 11.1,4.9 M 4.9,11.1 L 3.8,12.2",
+                "Menu.settings",
                 () => _shell.ShowSetting());
 
             AddVectorItem(menu, "退出",
-                "M 5.5,3.2 A 5,5 0 1 0 10.5,3.2 M 8,2 V 7.5",
+                "Menu.quit",
                 () => _shell.Exit());
             return menu;
         }

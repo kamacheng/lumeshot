@@ -96,7 +96,7 @@ namespace Greenshot.Shell
         private readonly WpfWindow _ownerWindow;
         private TrayIcon _trayIcon;
 
-        // Make sure we have only one settings window (Plain Frame 4-tab window)
+        // Make sure we have only one settings window
         private LumeShotSettingsWindow _settingsWindow;
 
         /// <summary>
@@ -281,7 +281,13 @@ namespace Greenshot.Shell
             {
                 UiDispatcher.InvokeAsync(() =>
                 {
-                    ShowSetting();
+                    bool updating = !string.IsNullOrEmpty(Environment.GetEnvironmentVariable(LumeShot.Packaging.PackageFiles.StartupVariable));
+                    ShowSetting(null, updating ? "about" : null);
+                    if (updating && PreparedUpdate.ConfirmStartup())
+                    {
+                        CinemaOsdWindow.ShowMessage($"已更新至 LumeShot v{LumeShotUpdateChecker.GetCurrentVersionText()}", 2400);
+                        return;
+                    }
                     string regKey = HotkeyManager.GetLocalizedHotkeyStringFromString(_conf.RegionHotkey);
                     string pinKey = HotkeyManager.GetLocalizedHotkeyStringFromString(_conf.ClipboardHotkey);
                     if (string.IsNullOrWhiteSpace(regKey)) regKey = "F1";
@@ -455,7 +461,12 @@ namespace Greenshot.Shell
         /// <summary>
         /// Shutdown / cleanup: wait (bounded) for the running flows, stop the plugins and the STA workers, then exit.
         /// </summary>
-        public async Task ExitAsync()
+        public Task ExitAsync() => ExitCoreAsync(null);
+
+        // Wait for editors to accept closing before handing off the verified ZIP to the launcher.
+        internal Task ExitForUpdateAsync(Func<bool> startUpdate) => ExitCoreAsync(startUpdate);
+
+        private async Task ExitCoreAsync(Func<bool> startUpdate)
         {
             if (Interlocked.CompareExchange(ref _shutdownState, 1, 0) != 0)
             {
@@ -469,6 +480,14 @@ namespace Greenshot.Shell
                 Log.Info("The exit was cancelled in an editor, Greenshot keeps running.");
                 Volatile.Write(ref _shutdownState, 0);
                 return;
+            }
+
+            if (startUpdate != null)
+            {
+                bool started = false;
+                try { started = await UiDispatcher.InvokeAsync(startUpdate); }
+                finally { if (!started) Volatile.Write(ref _shutdownState, 0); }
+                if (!started) return;
             }
 
             Log.Info("Exit: " + EnvironmentInfo.EnvironmentToString(false));
@@ -573,6 +592,7 @@ namespace Greenshot.Shell
 
             try { _settingsWindow?.Close(); } catch { }
             PinManager.Shutdown();
+            Annotation.AnnotationPreferences.Flush();
             CinemaOsdWindow.CloseActive();
 
             // Close all open forms except the editors, use a separate List to make sure we don't get a "InvalidOperationException: Collection was modified"

@@ -52,7 +52,7 @@ namespace Greenshot.Recipes.Triggers
 
         public override void Start()
         {
-            if (string.IsNullOrEmpty(HotkeyString)) return;
+            if (_registrationId >= 0 || string.IsNullOrEmpty(HotkeyString)) return;
 
             Stop();
             var sequence = HotkeySequence.Parse(HotkeyString);

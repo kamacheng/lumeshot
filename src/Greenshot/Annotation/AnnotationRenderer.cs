@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.Concurrent;
+using System.Threading.Tasks;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.Globalization;
@@ -46,18 +48,13 @@ namespace Greenshot.Annotation
             };
             SelectionDashPen.Freeze();
 
-            HandleStrokePen = new Pen(new SolidColorBrush(Color.FromArgb(0xD8, 0x10, 0x10, 0x14)), 1.4);
+            HandleStrokePen = new Pen(new SolidColorBrush(Color.FromArgb(0xBB, 0x26, 0x29, 0x27)), 1.0);
             HandleStrokePen.Freeze();
         }
 
         private readonly Dictionary<Guid, CachedObfuscate> _obfuscateCache = new Dictionary<Guid, CachedObfuscate>();
-        private readonly Dictionary<(ObfuscateMode Mode, int Strength), ImageBrush> _fullObfuscateBrushCache =
-            new Dictionary<(ObfuscateMode, int), ImageBrush>();
-        private BitmapSource _cachedSourceRef;
-        private byte[] _cachedSourcePixels;
-        private int _cachedSourceW;
-        private int _cachedSourceH;
-        private int _cachedSourceStride;
+        private BitmapSource _source;
+        private BitmapSource _bgraSource;
 
         private sealed class CachedObfuscate
         {
@@ -65,14 +62,14 @@ namespace Greenshot.Annotation
             public ObfuscateMode Mode;
             public int Strength;
             public BitmapSource Result;
+            public ImageBrush Stroke;
         }
 
         public void InvalidateCache()
         {
             _obfuscateCache.Clear();
-            _fullObfuscateBrushCache.Clear();
-            _cachedSourceRef = null;
-            _cachedSourcePixels = null;
+            _source = null;
+            _bgraSource = null;
         }
 
         public void Render(
@@ -84,7 +81,12 @@ namespace Greenshot.Annotation
             bool showSelectionChrome,
             double handleScale = 1.0)
         {
-            EnsureSourcePixels(sourceBitmap);
+            // Bind only a reference. Normal selections and vector tools never need a pixel buffer.
+            if (!ReferenceEquals(_source, sourceBitmap))
+            {
+                InvalidateCache();
+                _source = sourceBitmap;
+            }
 
             if (items != null)
             {
@@ -109,34 +111,146 @@ namespace Greenshot.Annotation
         /// Renders the base GDI bitmap merged with all vector annotations at exact 1:1 physical pixels.
         /// </summary>
         public static Bitmap RenderMergedBitmap(Bitmap source, IReadOnlyList<AnnotationItem> items)
+            => new AnnotationRenderer().MergeCopy(source, items, null);
+
+        internal Bitmap MergeCopy(Bitmap source, IReadOnlyList<AnnotationItem> items, BitmapSource snapshot)
         {
-            if (source == null)
+            if (source == null) return null;
+            if (items == null || items.Count == 0) return (Bitmap)source.Clone();
+
+            // GDI+ clones are copy-on-write. The original remains editable on a pinned image.
+            var result = source.PixelFormat == PixelFormat.Format32bppArgb
+                ? (Bitmap)source.Clone()
+                : new Bitmap(source.Width, source.Height, PixelFormat.Format32bppArgb);
+            try
             {
-                return null;
+                if (source.PixelFormat != PixelFormat.Format32bppArgb)
+                {
+                    using var g = Graphics.FromImage(result);
+                    g.CompositingMode = System.Drawing.Drawing2D.CompositingMode.SourceCopy;
+                    g.DrawImageUnscaled(source, 0, 0);
+                }
+                MergeInto(result, items, snapshot);
+                return result;
+            }
+            catch
+            {
+                result.Dispose();
+                throw;
+            }
+        }
+
+        /// <summary>
+        /// The caller owns a private 32bppArgb crop. Only rasterize the ink bounds, plus an
+        /// antialiasing margin. Unpainted pixels outside this rectangle never round-trip through WPF.
+        /// </summary>
+        internal void MergeInto(Bitmap target, IReadOnlyList<AnnotationItem> items, BitmapSource snapshot)
+        {
+            int width = target.Width, height = target.Height;
+            if (snapshot == null || snapshot.PixelWidth != width || snapshot.PixelHeight != height)
+            {
+                snapshot = null;
+                for (int i = 0; i < items.Count; i++)
+                {
+                    if (items[i].Kind != AnnotationToolKind.Obfuscate) continue;
+                    snapshot = ConvertBitmapToBitmapSource(target);
+                    break;
+                }
             }
 
-            if (items == null || items.Count == 0)
+            var marks = new DrawingGroup();
+            using (var dc = marks.Open())
+                Render(dc, snapshot, items, null, null, showSelectionChrome: false);
+
+            var bounds = new Rectangle(0, 0, width, height);
+            foreach (var region in GetPaintRegions(marks, bounds))
+                CompositeRegion(target, marks, region);
+        }
+
+        private static IEnumerable<Rectangle> GetPaintRegions(DrawingGroup marks, Rectangle bounds)
+        {
+            // WPF includes pen width, caps and glyph outlines in drawing bounds.
+            Rectangle Cover(Rect ink)
             {
-                return (Bitmap)source.Clone();
+                if (ink.IsEmpty) return Rectangle.Empty;
+                ink.Inflate(3, 3);
+                ink.Intersect(new Rect(0, 0, bounds.Width, bounds.Height));
+                if (ink.IsEmpty || ink.Width <= 0 || ink.Height <= 0) return Rectangle.Empty;
+                return Rectangle.FromLTRB((int)Math.Floor(ink.Left), (int)Math.Floor(ink.Top),
+                    (int)Math.Ceiling(ink.Right), (int)Math.Ceiling(ink.Bottom));
             }
 
-            int width = source.Width;
-            int height = source.Height;
-            var sourceWpf = ConvertBitmapToBitmapSource(source);
+            var all = Cover(marks.Bounds);
+            if (all.IsEmpty) yield break;
+            if ((long)all.Width * all.Height < 512 * 512 || marks.Children.Count > 24)
+            {
+                yield return all;
+                yield break;
+            }
 
+            // Overlapping layers must be composited exactly once, in their original paint order.
+            var regions = new List<Rectangle>();
+            void Add(Rectangle part)
+            {
+                if (part.IsEmpty) return;
+                for (int i = regions.Count - 1; i >= 0; i--)
+                {
+                    if (!regions[i].IntersectsWith(part)) continue;
+                    part = Rectangle.Union(part, regions[i]);
+                    regions.RemoveAt(i);
+                    i = regions.Count;
+                }
+                regions.Add(part);
+            }
+
+            foreach (var drawing in marks.Children)
+            {
+                var part = Cover(drawing.Bounds);
+                // A screen-sized outline normally has just a few pixels of ink at each edge.
+                // For partially clipped shapes using the bounding box overdraws, but never misses ink.
+                if (drawing is GeometryDrawing { Brush: null, Pen: { } pen, Geometry: RectangleGeometry rect }
+                    && rect.Transform.Value.IsIdentity && part.Width > 256 && part.Height > 256)
+                {
+                    int band = (int)Math.Ceiling(8 + pen.Thickness + Math.Max(rect.RadiusX, rect.RadiusY));
+                    if (band * 2 < Math.Min(part.Width, part.Height))
+                    {
+                        Add(new Rectangle(part.Left, part.Top, part.Width, band));
+                        Add(new Rectangle(part.Left, part.Bottom - band, part.Width, band));
+                        Add(new Rectangle(part.Left, part.Top + band, band, part.Height - band * 2));
+                        Add(new Rectangle(part.Right - band, part.Top + band, band, part.Height - band * 2));
+                        continue;
+                    }
+                }
+                Add(part);
+            }
+            if (regions.Count > 12) yield return all;
+            else foreach (var part in regions) yield return part;
+        }
+
+        private static void CompositeRegion(Bitmap target, DrawingGroup marks, Rectangle region)
+        {
             var visual = new DrawingVisual();
             using (var dc = visual.RenderOpen())
             {
-                dc.DrawImage(sourceWpf, new Rect(0, 0, width, height));
-                var renderer = new AnnotationRenderer();
-                renderer.Render(dc, sourceWpf, items, null, null, showSelectionChrome: false);
+                var background = ConvertBitmapToBitmapSource(target, region);
+                dc.DrawImage(background, new Rect(0, 0, region.Width, region.Height));
+                dc.PushTransform(new TranslateTransform(-region.X, -region.Y));
+                dc.DrawDrawing(marks);
+                dc.Pop();
             }
-
-            var rtb = new RenderTargetBitmap(width, height, 96.0, 96.0, PixelFormats.Pbgra32);
-            rtb.Render(visual);
-            rtb.Freeze();
-
-            return ConvertBitmapSourceToBitmap(rtb);
+            var surface = new RenderTargetBitmap(region.Width, region.Height, 96, 96, PixelFormats.Pbgra32);
+            surface.Render(visual);
+            var straight = new FormatConvertedBitmap(surface, PixelFormats.Bgra32, null, 0);
+            var data = target.LockBits(region, ImageLockMode.WriteOnly, PixelFormat.Format32bppArgb);
+            try
+            {
+                if (data.Stride <= 0) throw new InvalidOperationException("Invalid destination stride.");
+                straight.CopyPixels(Int32Rect.Empty, data.Scan0, BufferLength(data), data.Stride);
+            }
+            finally
+            {
+                target.UnlockBits(data);
+            }
         }
 
         private void DrawItem(DrawingContext dc, AnnotationItem item)
@@ -320,24 +434,14 @@ namespace Greenshot.Annotation
             var rect = item.GetBounds();
             if (rect.Width < 2 || rect.Height < 2) return;
 
-            if (_cachedSourcePixels == null || _cachedSourceW <= 0 || _cachedSourceH <= 0)
+            if (_source == null)
             {
-                // Fallback neutral frosted patch if source pixels aren't bound
-                var fallback = new SolidColorBrush(Color.FromArgb(0xB8, 0x24, 0x24, 0x2A));
-                fallback.Freeze();
-                dc.DrawRectangle(fallback, null, rect);
+                dc.DrawRectangle(Brushes.Black, null, rect);
                 return;
             }
 
-            int x = Math.Max(0, Math.Min(_cachedSourceW - 1, (int)Math.Floor(rect.X)));
-            int y = Math.Max(0, Math.Min(_cachedSourceH - 1, (int)Math.Floor(rect.Y)));
-            int right = Math.Max(x + 1, Math.Min(_cachedSourceW, (int)Math.Ceiling(rect.Right)));
-            int bottom = Math.Max(y + 1, Math.Min(_cachedSourceH, (int)Math.Ceiling(rect.Bottom)));
-            int w = right - x;
-            int h = bottom - y;
-            if (w <= 0 || h <= 0) return;
-
-            var pxRect = new Int32Rect(x, y, w, h);
+            var pxRect = ClipToImage(rect);
+            if (pxRect.IsEmpty) return;
             int strength = Math.Max(4, item.ObfuscateStrength);
 
             if (!_obfuscateCache.TryGetValue(item.Id, out var cached)
@@ -372,12 +476,10 @@ namespace Greenshot.Annotation
             }
 
             double brushW = item.GetObfuscateBrushWidth();
-            Brush strokeBrush = GetOrCreateFullObfuscateBrush(item.ObfuscateStyle, Math.Max(4, item.ObfuscateStrength));
+            Brush strokeBrush = GetBrushPatch(item);
             if (strokeBrush == null)
             {
-                var fallback = new SolidColorBrush(Color.FromArgb(0xC0, 0x24, 0x24, 0x2A));
-                fallback.Freeze();
-                strokeBrush = fallback;
+                strokeBrush = Brushes.Black;
             }
 
             if (item.Points.Count == 1)
@@ -418,38 +520,50 @@ namespace Greenshot.Annotation
             dc.DrawGeometry(null, pen, geo);
         }
 
-        private ImageBrush GetOrCreateFullObfuscateBrush(ObfuscateMode mode, int strength)
+        private Int32Rect ClipToImage(Rect rect)
         {
-            if (_cachedSourcePixels == null || _cachedSourceW <= 0 || _cachedSourceH <= 0)
+            rect.Intersect(new Rect(0, 0, _source.PixelWidth, _source.PixelHeight));
+            if (rect.IsEmpty || rect.Width <= 0 || rect.Height <= 0) return Int32Rect.Empty;
+            int x = (int)Math.Floor(rect.Left), y = (int)Math.Floor(rect.Top);
+            return new Int32Rect(x, y, (int)Math.Ceiling(rect.Right) - x, (int)Math.Ceiling(rect.Bottom) - y);
+        }
+
+        private ImageBrush GetBrushPatch(AnnotationItem item)
+        {
+            if (_source == null) return null;
+            var area = item.GetBounds();
+            int strength = Math.Max(4, item.ObfuscateStrength);
+            bool blur = item.ObfuscateStyle == ObfuscateMode.Blur;
+            // Two box passes sample two radii beyond the painted area. Align mosaic cells to
+            // the original image so growing a stroke never changes already painted pixels.
+            double margin = blur ? 2 * Math.Min(24, strength) + 2 : 2;
+            area.Inflate(margin, margin);
+            area.Intersect(new Rect(0, 0, _source.PixelWidth, _source.PixelHeight));
+            if (area.IsEmpty || area.Width <= 0 || area.Height <= 0) return null;
+            if (_obfuscateCache.TryGetValue(item.Id, out var cached)
+                && cached.Stroke != null && cached.Stroke.Viewport.Contains(area)
+                && cached.Mode == item.ObfuscateStyle && cached.Strength == strength)
             {
-                return null;
+                return cached.Stroke;
             }
 
-            var key = (mode, strength);
-            if (_fullObfuscateBrushCache.TryGetValue(key, out var cached))
+            // Grow in chunks to keep a moving pen on the fast path between cache boundaries.
+            int step = blur ? 128 : strength * Math.Max(1, 128 / strength);
+            var patch = ClipToImage(new Rect(
+                new Point(Math.Floor(area.Left / step) * step, Math.Floor(area.Top / step) * step),
+                new Point(Math.Ceiling(area.Right / step) * step, Math.Ceiling(area.Bottom / step) * step)));
+            var bmp = blur ? BuildBlurPatch(patch, strength) : BuildMosaicPatch(patch, strength);
+            var result = new ImageBrush(bmp)
             {
-                return cached;
-            }
-
-            var fullRect = new Int32Rect(0, 0, _cachedSourceW, _cachedSourceH);
-            var fullBmp = mode == ObfuscateMode.Blur
-                ? BuildBlurPatch(fullRect, strength)
-                : BuildMosaicPatch(fullRect, strength);
-
-            var imgBrush = new ImageBrush(fullBmp)
-            {
-                Viewport = new Rect(0, 0, _cachedSourceW, _cachedSourceH),
+                Viewport = new Rect(patch.X, patch.Y, patch.Width, patch.Height),
                 ViewportUnits = BrushMappingMode.Absolute,
-                Viewbox = new Rect(0, 0, 1, 1),
-                ViewboxUnits = BrushMappingMode.RelativeToBoundingBox,
                 TileMode = TileMode.None,
                 Stretch = Stretch.Fill
             };
-            RenderOptions.SetBitmapScalingMode(imgBrush, mode == ObfuscateMode.Mosaic ? BitmapScalingMode.NearestNeighbor : BitmapScalingMode.Linear);
-            imgBrush.Freeze();
-
-            _fullObfuscateBrushCache[key] = imgBrush;
-            return imgBrush;
+            RenderOptions.SetBitmapScalingMode(result, blur ? BitmapScalingMode.Linear : BitmapScalingMode.NearestNeighbor);
+            result.Freeze();
+            _obfuscateCache[item.Id] = new CachedObfuscate { Mode = item.ObfuscateStyle, Strength = strength, Stroke = result };
+            return result;
         }
 
         public static System.Windows.Size MeasureTextSize(string text, double fontSize)
@@ -544,8 +658,8 @@ namespace Greenshot.Annotation
 
             if (item.Kind == AnnotationToolKind.Arrow || item.Kind == AnnotationToolKind.Line)
             {
-                dc.DrawEllipse(Brushes.White, HandleStrokePen, item.Start, r, r);
-                dc.DrawEllipse(Brushes.White, HandleStrokePen, item.End, r, r);
+                dc.DrawRectangle(Brushes.White, HandleStrokePen, new Rect(item.Start.X - r, item.Start.Y - r, r * 2, r * 2));
+                dc.DrawRectangle(Brushes.White, HandleStrokePen, new Rect(item.End.X - r, item.End.Y - r, r * 2, r * 2));
                 return;
             }
 
@@ -566,7 +680,7 @@ namespace Greenshot.Annotation
             {
                 foreach (var pt in GetEightHandles(b))
                 {
-                    dc.DrawEllipse(Brushes.White, HandleStrokePen, pt, r, r);
+                    dc.DrawRectangle(Brushes.White, HandleStrokePen, new Rect(pt.X - r, pt.Y - r, r * 2, r * 2));
                 }
             }
         }
@@ -588,37 +702,32 @@ namespace Greenshot.Annotation
             };
         }
 
-        private void EnsureSourcePixels(BitmapSource source)
+        private void ReadPatch(Int32Rect rect, byte[] pixels, int stride)
         {
-            if (source == null)
+            _bgraSource ??= _source.Format == PixelFormats.Bgra32
+                ? _source
+                : new FormatConvertedBitmap(_source, PixelFormats.Bgra32, null, 0);
+            _bgraSource.CopyPixels(rect, pixels, stride, 0);
+        }
+
+        private static readonly ParallelOptions PixelWorkers = new ParallelOptions
+        {
+            MaxDegreeOfParallelism = Math.Max(1, Math.Min(8, Environment.ProcessorCount - 1)),
+            TaskScheduler = TaskScheduler.Default
+        };
+
+        // PARALLEL: shard independent rows or columns of raw pixels only. Keep small patches on this
+        // thread and finish every band before exposing the bitmap to WPF or the next filter pass.
+        private static void ProcessBands(int count, int pixels, Action<int, int> process)
+        {
+            if (pixels < 128 * 1024 || count < 4 || PixelWorkers.MaxDegreeOfParallelism == 1)
             {
-                _cachedSourceRef = null;
-                _cachedSourcePixels = null;
+                process(0, count);
                 return;
             }
 
-            if (ReferenceEquals(source, _cachedSourceRef) && _cachedSourcePixels != null)
-            {
-                return;
-            }
-
-            BitmapSource bgra = source.Format == PixelFormats.Bgra32 || source.Format == PixelFormats.Pbgra32
-                ? source
-                : new FormatConvertedBitmap(source, PixelFormats.Bgra32, null, 0);
-
-            int w = bgra.PixelWidth;
-            int h = bgra.PixelHeight;
-            int stride = w * 4;
-            var pixels = new byte[stride * h];
-            bgra.CopyPixels(pixels, stride, 0);
-
-            _cachedSourceRef = source;
-            _cachedSourcePixels = pixels;
-            _cachedSourceW = w;
-            _cachedSourceH = h;
-            _cachedSourceStride = stride;
-            _obfuscateCache.Clear();
-            _fullObfuscateBrushCache.Clear();
+            int groups = Math.Min(count, PixelWorkers.MaxDegreeOfParallelism * 2);
+            Parallel.For(0, groups, PixelWorkers, i => process(count * i / groups, count * (i + 1) / groups));
         }
 
         private BitmapSource BuildMosaicPatch(Int32Rect rect, int blockSize)
@@ -627,49 +736,55 @@ namespace Greenshot.Annotation
             int h = rect.Height;
             int stride = w * 4;
             var dst = new byte[stride * h];
+            // Blocks do not overlap. Average in place after reading each entire block.
+            ReadPatch(rect, dst, stride);
             int bs = Math.Max(4, blockSize);
 
-            for (int by = 0; by < h; by += bs)
+            ProcessBands((h - 1) / bs + 1, w * h, (first, end) =>
             {
-                int bh = Math.Min(bs, h - by);
-                for (int bx = 0; bx < w; bx += bs)
+                for (int row = first; row < end; row++)
                 {
-                    int bw = Math.Min(bs, w - bx);
-                    long sumB = 0, sumG = 0, sumR = 0, sumA = 0;
-                    int count = bw * bh;
-
-                    for (int dy = 0; dy < bh; dy++)
+                    int by = row * bs;
+                    int bh = Math.Min(bs, h - by);
+                    for (int bx = 0; bx < w; bx += bs)
                     {
-                        int srcRow = (rect.Y + by + dy) * _cachedSourceStride + (rect.X + bx) * 4;
-                        for (int dx = 0; dx < bw; dx++)
+                        int bw = Math.Min(bs, w - bx);
+                        long sumB = 0, sumG = 0, sumR = 0, sumA = 0;
+                        int count = bw * bh;
+
+                        for (int dy = 0; dy < bh; dy++)
                         {
-                            int idx = srcRow + dx * 4;
-                            sumB += _cachedSourcePixels[idx];
-                            sumG += _cachedSourcePixels[idx + 1];
-                            sumR += _cachedSourcePixels[idx + 2];
-                            sumA += _cachedSourcePixels[idx + 3];
+                            int srcRow = (by + dy) * stride + bx * 4;
+                            for (int dx = 0; dx < bw; dx++)
+                            {
+                                int idx = srcRow + dx * 4;
+                                sumB += dst[idx];
+                                sumG += dst[idx + 1];
+                                sumR += dst[idx + 2];
+                                sumA += dst[idx + 3];
+                            }
                         }
-                    }
 
-                    byte avgB = (byte)(sumB / count);
-                    byte avgG = (byte)(sumG / count);
-                    byte avgR = (byte)(sumR / count);
-                    byte avgA = (byte)(sumA / count);
+                        byte avgB = (byte)(sumB / count);
+                        byte avgG = (byte)(sumG / count);
+                        byte avgR = (byte)(sumR / count);
+                        byte avgA = (byte)(sumA / count);
 
-                    for (int dy = 0; dy < bh; dy++)
-                    {
-                        int dstRow = (by + dy) * stride + bx * 4;
-                        for (int dx = 0; dx < bw; dx++)
+                        for (int dy = 0; dy < bh; dy++)
                         {
-                            int idx = dstRow + dx * 4;
-                            dst[idx] = avgB;
-                            dst[idx + 1] = avgG;
-                            dst[idx + 2] = avgR;
-                            dst[idx + 3] = avgA;
+                            int dstRow = (by + dy) * stride + bx * 4;
+                            for (int dx = 0; dx < bw; dx++)
+                            {
+                                int idx = dstRow + dx * 4;
+                                dst[idx] = avgB;
+                                dst[idx + 1] = avgG;
+                                dst[idx + 2] = avgR;
+                                dst[idx + 3] = avgA;
+                            }
                         }
                     }
                 }
-            }
+            });
 
             var bmp = BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgra32, null, dst, stride);
             bmp.Freeze();
@@ -684,19 +799,20 @@ namespace Greenshot.Annotation
             var bufA = new byte[stride * h];
             var bufB = new byte[stride * h];
 
-            // Copy patch from source
-            for (int y = 0; y < h; y++)
-            {
-                int srcOff = (rect.Y + y) * _cachedSourceStride + rect.X * 4;
-                Buffer.BlockCopy(_cachedSourcePixels, srcOff, bufA, y * stride, stride);
-            }
-
+            ReadPatch(rect, bufA, stride);
             int radius = Math.Max(3, Math.Min(24, strength));
-            // 2-pass separable box blur approximates smooth Gaussian blur rapidly
+            // The finite set of window lengths lets us compute exact integer averages without
+            // a division per channel per pass. The lookup includes the fully white/opaque case.
+            byte[] average = BlurAverages.GetOrAdd(radius * 2 + 1, static window =>
+            {
+                var values = new byte[window * 255 + 1];
+                for (int i = 0; i < values.Length; i++) values[i] = (byte)(i / window);
+                return values;
+            });
             for (int pass = 0; pass < 2; pass++)
             {
-                BoxBlurHorizontal(bufA, bufB, w, h, stride, radius);
-                BoxBlurVertical(bufB, bufA, w, h, stride, radius);
+                BoxBlurHorizontal(bufA, bufB, w, h, stride, radius, average);
+                BoxBlurVertical(bufB, bufA, w, h, stride, radius, average);
             }
 
             var bmp = BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgra32, null, bufA, stride);
@@ -704,80 +820,75 @@ namespace Greenshot.Annotation
             return bmp;
         }
 
-        private static void BoxBlurHorizontal(byte[] src, byte[] dst, int w, int h, int stride, int radius)
+        private static readonly ConcurrentDictionary<int, byte[]> BlurAverages = new ConcurrentDictionary<int, byte[]>();
+
+        private static void BoxBlurHorizontal(byte[] src, byte[] dst, int w, int h, int stride, int radius, byte[] average)
         {
-            int window = radius * 2 + 1;
-            for (int y = 0; y < h; y++)
+            ProcessBands(h, w * h, (first, end) =>
             {
-                int row = y * stride;
-                int sumB = 0, sumG = 0, sumR = 0, sumA = 0;
-
-                for (int i = -radius; i <= radius; i++)
+                for (int y = first; y < end; y++)
                 {
-                    int cx = Math.Max(0, Math.Min(w - 1, i));
-                    int idx = row + cx * 4;
-                    sumB += src[idx];
-                    sumG += src[idx + 1];
-                    sumR += src[idx + 2];
-                    sumA += src[idx + 3];
-                }
+                    int row = y * stride;
+                    int sumB = 0, sumG = 0, sumR = 0, sumA = 0;
 
-                for (int x = 0; x < w; x++)
-                {
-                    int outIdx = row + x * 4;
-                    dst[outIdx] = (byte)(sumB / window);
-                    dst[outIdx + 1] = (byte)(sumG / window);
-                    dst[outIdx + 2] = (byte)(sumR / window);
-                    dst[outIdx + 3] = (byte)(sumA / window);
+                    for (int i = -radius; i <= radius; i++)
+                    {
+                        int cx = Math.Max(0, Math.Min(w - 1, i));
+                        int idx = row + cx * 4;
+                        sumB += src[idx];
+                        sumG += src[idx + 1];
+                        sumR += src[idx + 2];
+                        sumA += src[idx + 3];
+                    }
 
-                    int remX = Math.Max(0, x - radius);
-                    int addX = Math.Min(w - 1, x + radius + 1);
-                    int remIdx = row + remX * 4;
-                    int addIdx = row + addX * 4;
-                    sumB += src[addIdx] - src[remIdx];
-                    sumG += src[addIdx + 1] - src[remIdx + 1];
-                    sumR += src[addIdx + 2] - src[remIdx + 2];
-                    sumA += src[addIdx + 3] - src[remIdx + 3];
+                    for (int x = 0; x < w; x++)
+                    {
+                        int outIdx = row + x * 4;
+                        dst[outIdx] = average[sumB];
+                        dst[outIdx + 1] = average[sumG];
+                        dst[outIdx + 2] = average[sumR];
+                        dst[outIdx + 3] = average[sumA];
+
+                        int remX = Math.Max(0, x - radius);
+                        int addX = Math.Min(w - 1, x + radius + 1);
+                        int remIdx = row + remX * 4;
+                        int addIdx = row + addX * 4;
+                        sumB += src[addIdx] - src[remIdx];
+                        sumG += src[addIdx + 1] - src[remIdx + 1];
+                        sumR += src[addIdx + 2] - src[remIdx + 2];
+                        sumA += src[addIdx + 3] - src[remIdx + 3];
+                    }
                 }
-            }
+            });
         }
 
-        private static void BoxBlurVertical(byte[] src, byte[] dst, int w, int h, int stride, int radius)
+        private static void BoxBlurVertical(byte[] src, byte[] dst, int w, int h, int stride, int radius, byte[] average)
         {
-            int window = radius * 2 + 1;
-            for (int x = 0; x < w; x++)
+            // Traverse consecutive bytes of each row. Walking an entire 4K column before advancing
+            // to its neighbour repeatedly evicts the same cache lines on large screenshots.
+            ProcessBands(w, w * h, (first, end) =>
             {
-                int col = x * 4;
-                int sumB = 0, sumG = 0, sumR = 0, sumA = 0;
-
+                int offset = first * 4;
+                int length = (end - first) * 4;
+                var sums = new int[length];
                 for (int i = -radius; i <= radius; i++)
                 {
-                    int cy = Math.Max(0, Math.Min(h - 1, i));
-                    int idx = cy * stride + col;
-                    sumB += src[idx];
-                    sumG += src[idx + 1];
-                    sumR += src[idx + 2];
-                    sumA += src[idx + 3];
+                    int source = Math.Max(0, Math.Min(h - 1, i)) * stride + offset;
+                    for (int j = 0; j < length; j++) sums[j] += src[source + j];
                 }
-
                 for (int y = 0; y < h; y++)
                 {
-                    int outIdx = y * stride + col;
-                    dst[outIdx] = (byte)(sumB / window);
-                    dst[outIdx + 1] = (byte)(sumG / window);
-                    dst[outIdx + 2] = (byte)(sumR / window);
-                    dst[outIdx + 3] = (byte)(sumA / window);
-
-                    int remY = Math.Max(0, y - radius);
-                    int addY = Math.Min(h - 1, y + radius + 1);
-                    int remIdx = remY * stride + col;
-                    int addIdx = addY * stride + col;
-                    sumB += src[addIdx] - src[remIdx];
-                    sumG += src[addIdx + 1] - src[remIdx + 1];
-                    sumR += src[addIdx + 2] - src[remIdx + 2];
-                    sumA += src[addIdx + 3] - src[remIdx + 3];
+                    int output = y * stride + offset;
+                    int remove = Math.Max(0, y - radius) * stride + offset;
+                    int add = Math.Min(h - 1, y + radius + 1) * stride + offset;
+                    for (int j = 0; j < length; j++)
+                    {
+                        int sum = sums[j];
+                        dst[output + j] = average[sum];
+                        sums[j] = sum + src[add + j] - src[remove + j];
+                    }
                 }
-            }
+            });
         }
 
         private static double Luminance(Color c)
@@ -785,22 +896,31 @@ namespace Greenshot.Annotation
             return (0.2126 * c.R + 0.7152 * c.G + 0.0722 * c.B) / 255.0;
         }
 
-        public static BitmapSource ConvertBitmapToBitmapSource(Bitmap bitmap)
+        public static BitmapSource ConvertBitmapToBitmapSource(Bitmap bitmap) =>
+            ConvertBitmapToBitmapSource(bitmap, new Rectangle(0, 0, bitmap.Width, bitmap.Height));
+
+        // For a subrectangle the final scanline only has Width pixels, not a full Stride.
+        private static int BufferLength(BitmapData data) => checked((data.Height - 1) * data.Stride + data.Width * 4);
+
+        private static BitmapSource ConvertBitmapToBitmapSource(Bitmap bitmap, Rectangle rect)
         {
-            var rect = new Rectangle(0, 0, bitmap.Width, bitmap.Height);
-            BitmapData data = bitmap.LockBits(rect, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+            var data = bitmap.LockBits(rect, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
             try
             {
-                var src = BitmapSource.Create(
-                    bitmap.Width,
-                    bitmap.Height,
-                    96,
-                    96,
-                    PixelFormats.Bgra32,
-                    null,
-                    data.Scan0,
-                    Math.Abs(data.Stride) * bitmap.Height,
-                    Math.Abs(data.Stride));
+                BitmapSource src;
+                if (data.Stride > 0)
+                {
+                    src = BitmapSource.Create(rect.Width, rect.Height, 96, 96, PixelFormats.Bgra32, null,
+                        data.Scan0, BufferLength(data), data.Stride);
+                }
+                else
+                {
+                    int stride = checked(rect.Width * 4);
+                    var pixels = new byte[checked(stride * rect.Height)];
+                    for (int y = 0; y < rect.Height; y++)
+                        Marshal.Copy(IntPtr.Add(data.Scan0, y * data.Stride), pixels, y * stride, stride);
+                    src = BitmapSource.Create(rect.Width, rect.Height, 96, 96, PixelFormats.Bgra32, null, pixels, stride);
+                }
                 src.Freeze();
                 return src;
             }
@@ -808,29 +928,6 @@ namespace Greenshot.Annotation
             {
                 bitmap.UnlockBits(data);
             }
-        }
-
-        private static Bitmap ConvertBitmapSourceToBitmap(BitmapSource source)
-        {
-            // RenderTargetBitmap outputs premultiplied Pbgra32; convert cleanly to straight Bgra32 so transparent PNGs never get dark alpha halos
-            BitmapSource straight = source.Format == PixelFormats.Bgra32
-                ? source
-                : new FormatConvertedBitmap(source, PixelFormats.Bgra32, null, 0);
-
-            int w = straight.PixelWidth;
-            int h = straight.PixelHeight;
-            var bitmap = new Bitmap(w, h, PixelFormat.Format32bppArgb);
-            var rect = new Rectangle(0, 0, w, h);
-            BitmapData data = bitmap.LockBits(rect, ImageLockMode.WriteOnly, PixelFormat.Format32bppArgb);
-            try
-            {
-                straight.CopyPixels(new Int32Rect(0, 0, w, h), data.Scan0, Math.Abs(data.Stride) * h, Math.Abs(data.Stride));
-            }
-            finally
-            {
-                bitmap.UnlockBits(data);
-            }
-            return bitmap;
         }
     }
 }

@@ -208,7 +208,8 @@ namespace Greenshot.Recipes.Triggers
 
                 foreach (var tid in _triggers.Keys.Where(k => k.StartsWith("trigger_recipe_", StringComparison.OrdinalIgnoreCase)).ToList())
                 {
-                    if (!wanted.TryGetValue(tid, out var want) || !(_triggers[tid] is TriggerBase registered) || !registered.HasSameDefinition(want))
+                    if (!wanted.TryGetValue(tid, out var want) || !(_triggers[tid] is TriggerBase registered) || !registered.HasSameDefinition(want)
+                        || registered is HotkeyTrigger { IsRegistrationFailed: true })
                     {
                         UnregisterTrigger(tid);
                     }

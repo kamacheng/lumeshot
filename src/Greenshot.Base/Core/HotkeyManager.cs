@@ -322,9 +322,10 @@ public static class HotkeyManager
             var existing = RegisteredHotkeys.FirstOrDefault(x => x.Sequence.Equals(sequence));
             if (existing != null)
             {
-                Log.WarnFormat("Hotkey {0} already registered (ID {1}). Replacing previous handler to prevent duplicate triggers.", sequence, existing.Id);
-                existing.Handler = handler;
-                return existing.Id;
+                // Each trigger owns its registration. Returning somebody else's ID allows
+                // closing a temporary pin to unregister an unrelated screenshot shortcut.
+                Log.WarnFormat("Hotkey {0} already registered (ID {1}). Keeping the original handler.", sequence, existing.Id);
+                return -1;
             }
 
             var hotkeyInfo = new HotkeyInfo

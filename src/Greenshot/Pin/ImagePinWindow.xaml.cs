@@ -127,19 +127,13 @@ namespace Greenshot.Pin
         private bool _isClickThrough;
         private bool _isAnnotating;
         private bool _isSelectingOcr;
-        private bool _isDraggingOcrRect;
-        private bool _ocrDoubleClickHandled;
-        private int _ocrSessionId;
         private Task<List<IOcrLineFeature>> _pendingOcrTask;
         private List<IOcrLineFeature> _cachedOcrLines;
-        private readonly OcrSelectionModel _ocrModel = new OcrSelectionModel();
-        private IOcrLineFeature _hoveredOcrLine;
-        private IOcrLineFeature _ocrDragAnchorLine;
-        private System.Windows.Point _ocrDragStart;
-        private System.Windows.Rect _ocrSelectionRect = System.Windows.Rect.Empty;
+        private OcrSelectionModel _ocrModel => OcrSelectOverlay.Model;
         private bool _showShadow = true;
         private bool _suppressArchive;
         private PinToolbarWindow _toolbarWindow;
+        private bool _annotationToolsHidden;
         private PinOcrToolbarWindow _ocrToolbarWindow;
         private DispatcherTimer _microHudTimer;
 
@@ -208,7 +202,11 @@ namespace Greenshot.Pin
             SizeChanged += (_, _) => RepositionToolbar();
             MouseEnter += (_, _) => UpdateRimVisual();
             MouseLeave += (_, _) => UpdateRimVisual();
-            Activated += (_, _) => UpdateRimVisual();
+            Activated += (_, _) =>
+            {
+                if (_isSelectingOcr) _activeOcrPinInstance = this;
+                UpdateRimVisual();
+            };
             Deactivated += (_, _) => UpdateRimVisual();
             PreviewMouseLeftButtonDown += OnPinPreviewMouseLeftButtonDown;
             MouseLeftButtonDown += OnPinMouseLeftButtonDown;
@@ -217,6 +215,7 @@ namespace Greenshot.Pin
             PreviewKeyDown += OnPinPreviewKeyDown;
             PreviewKeyUp += OnPinPreviewKeyUp;
             _ocrModel.SelectionChanged += OnPinOcrSelectionChanged;
+            OcrSelectOverlay.QuickCopy += ConfirmPinOcrCopy;
 
             PinManager.Register(this);
         }
@@ -251,7 +250,7 @@ namespace Greenshot.Pin
             else
             {
                 Visibility = Visibility.Visible;
-                if (_isAnnotating && _toolbarWindow != null)
+                if (_isAnnotating && !_annotationToolsHidden && _toolbarWindow != null)
                 {
                     _toolbarWindow.Visibility = Visibility.Visible;
                     RepositionToolbar();
@@ -263,8 +262,6 @@ namespace Greenshot.Pin
                 }
             }
         }
-
-        public void RefreshAppearance() => UpdateRimVisual();
 
         public void CloseWithoutArchive()
         {
@@ -345,9 +342,9 @@ namespace Greenshot.Pin
 
             if (_hasExplicitBounds)
             {
-                ApplyZoomLayout(preserveCenter: false);
-                Left = _initialLeft;
-                Top = _initialTop;
+                var dpi = VisualTreeHelper.GetDpi(this);
+                var origin = new System.Windows.Point(_initialLeft * dpi.DpiScaleX, _initialTop * dpi.DpiScaleY);
+                ApplyZoomLayout(false, origin, new Vector(1, 1));
             }
             else if (!_initialScreenRect.IsEmpty)
             {
@@ -365,8 +362,8 @@ namespace Greenshot.Pin
                 if (hwnd != IntPtr.Zero)
                 {
                     // Set twice to handle cross-monitor DPI transitions cleanly
-                    SetWindowPos(hwnd, IntPtr.Zero, px, py, pw, ph, SwpNoZOrder | SwpNoActivate);
-                    SetWindowPos(hwnd, IntPtr.Zero, px, py, pw, ph, SwpNoZOrder | SwpNoActivate);
+                    PlacePinWindow(hwnd, px, py, pw, ph, padPx, monScale, monScale);
+                    PlacePinWindow(hwnd, px, py, pw, ph, padPx, monScale, monScale);
                 }
                 else
                 {
@@ -397,8 +394,8 @@ namespace Greenshot.Pin
 
                 if (hwnd != IntPtr.Zero)
                 {
-                    SetWindowPos(hwnd, IntPtr.Zero, px, py, pw, ph, SwpNoZOrder | SwpNoActivate);
-                    SetWindowPos(hwnd, IntPtr.Zero, px, py, pw, ph, SwpNoZOrder | SwpNoActivate);
+                    PlacePinWindow(hwnd, px, py, pw, ph, padPx, monScale, monScale);
+                    PlacePinWindow(hwnd, px, py, pw, ph, padPx, monScale, monScale);
                 }
                 else
                 {
@@ -412,22 +409,8 @@ namespace Greenshot.Pin
             }
 
             UpdateRimVisual();
-            PlayEntranceReveal();
+            if (_showShadow && _pinOpacity == 1.0) Styles.PorcelainMotion.Reveal(ShadowLayer, 90, 0.65);
             Activate();
-        }
-
-        private void PlayEntranceReveal()
-        {
-            if (!SystemParameters.ClientAreaAnimation)
-            {
-                return;
-            }
-
-            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-            var dur = TimeSpan.FromMilliseconds(130);
-            PinScale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.96, 1.0, dur) { EasingFunction = ease });
-            PinScale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.96, 1.0, dur) { EasingFunction = ease });
-            OuterGrid.BeginAnimation(OpacityProperty, new DoubleAnimation(0.0, 1.0, dur) { EasingFunction = ease });
         }
 
         private void ShowMicroHud(string text, bool immediate = false)
@@ -492,42 +475,22 @@ namespace Greenshot.Pin
             _pixelHeight = Math.Max(1, _cleanBaseBitmap.Height);
             _baseSource = AnnotationRenderer.ConvertBitmapToBitmapSource(_cleanBaseBitmap);
 
-            // Transform all live vector annotations 90° CW: (x, y) -> (oldH - y, x)
-            var rotatedItems = AnnotationHost.CloneItems();
-            foreach (var item in rotatedItems)
-            {
-                item.Start = RotatePointCw(item.Start, oldH);
-                item.End = RotatePointCw(item.End, oldH);
-                if (item.Points != null)
-                {
-                    for (int i = 0; i < item.Points.Count; i++)
-                    {
-                        item.Points[i] = RotatePointCw(item.Points[i], oldH);
-                    }
-                }
-            }
-
             ImageStage.Width = _pixelWidth;
             ImageStage.Height = _pixelHeight;
             BaseImage.Source = _baseSource;
             AnnotationHost.Width = _pixelWidth;
             AnnotationHost.Height = _pixelHeight;
             AnnotationHost.SourceBitmap = _baseSource;
-            AnnotationHost.LoadItems(rotatedItems);
+            AnnotationHost.RotateClockwise(oldH, _pixelHeight);
 
             ApplyZoomLayout(preserveCenter: true);
             ShowMicroHud("旋转 90°");
         }
 
-        private static System.Windows.Point RotatePointCw(System.Windows.Point pt, int oldHeight)
-        {
-            return new System.Windows.Point(oldHeight - pt.Y, pt.X);
-        }
-
         private void SetShadowVisible(bool visible)
         {
             _showShadow = visible;
-            ShadowLayer.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+            ShadowLayer.Visibility = visible && !IsCropped ? Visibility.Visible : Visibility.Collapsed;
         }
 
         private void OnClosed(object sender, EventArgs e)
@@ -536,6 +499,7 @@ namespace Greenshot.Pin
             {
                 _activeOcrPinInstance = null;
             }
+            OcrSelectOverlay.CancelRead();
             _microHudTimer?.Stop();
             _zoomTrimTimer?.Stop();
             CancelZoomSessionImmediate();
@@ -556,8 +520,8 @@ namespace Greenshot.Pin
                     Annotations = AnnotationHost.CloneItems(),
                     Zoom = _zoom,
                     Opacity = _pinOpacity,
-                    Left = Left,
-                    Top = Top,
+                    Left = Left - _crop.Left / VisualTreeHelper.GetDpi(this).DpiScaleX,
+                    Top = Top - _crop.Top / VisualTreeHelper.GetDpi(this).DpiScaleY,
                     Width = Width,
                     Height = Height,
                     Topmost = Topmost
@@ -613,7 +577,7 @@ namespace Greenshot.Pin
             double curH = (double.IsNaN(Height) || Height <= 0 ? ActualHeight : Height) * scaleY;
 
             var hwnd = new WindowInteropHelper(this).Handle;
-            if (hwnd != IntPtr.Zero && IsLoaded && GetWindowRect(hwnd, out var rc) && rc.Right > rc.Left && rc.Bottom > rc.Top)
+            if (hwnd != IntPtr.Zero && IsLoaded && TryGetPinBounds(hwnd, out var rc))
             {
                 curL = rc.Left;
                 curT = rc.Top;
@@ -655,7 +619,7 @@ namespace Greenshot.Pin
             if (hwnd != IntPtr.Zero && IsLoaded)
             {
                 // Single atomic Win32 move+resize prevents 4x WPF layered redraws
-                SetWindowPos(hwnd, IntPtr.Zero, winX, winY, winW, winH, SwpNoZOrder | SwpNoActivate);
+                PlacePinWindow(hwnd, winX, winY, winW, winH, padPx, scaleX, scaleY);
             }
             else
             {
@@ -700,22 +664,8 @@ namespace Greenshot.Pin
 
             ClickThroughRim.Visibility = Visibility.Collapsed;
             RimBorder.Visibility = Visibility.Visible;
-            if (_isSelectingOcr)
-            {
-                RimBorder.BorderBrush = new SolidColorBrush(Color.FromArgb(0xE0, 0x3C, 0xB3, 0x71));
-            }
-            else if (_isAnnotating)
-            {
-                RimBorder.BorderBrush = new SolidColorBrush(Color.FromArgb(0xDC, 0xFF, 0xFF, 0xFF));
-            }
-            else if (IsMouseOver || IsActive)
-            {
-                RimBorder.BorderBrush = new SolidColorBrush(Color.FromArgb(0x88, 0xFF, 0xFF, 0xFF));
-            }
-            else
-            {
-                RimBorder.BorderBrush = new SolidColorBrush(Color.FromArgb(0x3C, 0xFF, 0xFF, 0xFF));
-            }
+            RimBorder.BorderBrush = _isSelectingOcr || _isAnnotating ? EditRim
+                : IsMouseOver || IsActive ? FocusRim : RestRim;
         }
 
         #region Secondary Vector Annotation Mode
@@ -749,12 +699,14 @@ namespace Greenshot.Pin
             AnnotationHost.ActiveTool = AnnotationToolKind.Select;
             UpdateRimVisual();
 
+            _annotationToolsHidden = false;
             _toolbarWindow = new PinToolbarWindow(AnnotationHost)
             {
                 Owner = this,
                 Topmost = Topmost
             };
             _toolbarWindow.FloatingToolbar.CopyRequested += ExitAnnotationMode;
+            _toolbarWindow.FloatingToolbar.CopyPinRequested += CopyMergedToClipboard;
             _toolbarWindow.FloatingToolbar.SaveRequested += SaveMergedToFile;
             _toolbarWindow.FloatingToolbar.OcrRequested += EnterOcrSelectMode;
             _toolbarWindow.FloatingToolbar.CancelRequested += ExitAnnotationMode;
@@ -764,7 +716,7 @@ namespace Greenshot.Pin
             };
             _toolbarWindow.Show();
             RepositionToolbar();
-            CinemaOsdWindow.ShowMessage("已进入贴图标注模式 · 空格完成");
+            _toolbarWindow.FloatingToolbar.PlayRevealAnimation();
         }
 
         private void ExitAnnotationMode()
@@ -817,7 +769,7 @@ namespace Greenshot.Pin
             _dragStartCursor = System.Windows.Forms.Cursor.Position;
 
             var hwnd = new WindowInteropHelper(this).Handle;
-            if (hwnd != IntPtr.Zero && IsLoaded && GetWindowRect(hwnd, out var rc) && rc.Right > rc.Left && rc.Bottom > rc.Top)
+            if (hwnd != IntPtr.Zero && IsLoaded && TryGetPinBounds(hwnd, out var rc))
             {
                 _dragAnchorPx = new System.Windows.Point(
                     rc.Left + (rc.Right - rc.Left) * (1.0 - _dragDirection.X) * 0.5,
@@ -854,7 +806,11 @@ namespace Greenshot.Pin
                     CompositionTarget.Rendering += OnZoomRenderTick;
                     return;
                 }
-                SetZoom(nextZoom, _dragAnchorPx);
+                // Large images and reduced motion bypass the proxy. Keep the drag and its opposite edge alive.
+                _zoom = nextZoom;
+                PositionZoomWindow(_zoom, false, _dragAnchorPx, _dragDirection);
+                UpdateZoomVisuals();
+                ShowMicroHud($"{Math.Round(_zoom * 100):0}%");
                 return;
             }
 
@@ -930,7 +886,7 @@ namespace Greenshot.Pin
                 {
                     if (e.ButtonState == MouseButtonState.Pressed)
                     {
-                        try { DragMove(); } catch { }
+                        MovePin();
                     }
                 }
                 return;
@@ -938,14 +894,14 @@ namespace Greenshot.Pin
 
             if (e.ButtonState == MouseButtonState.Pressed)
             {
-                try { DragMove(); } catch { }
+                MovePin();
             }
         }
 
         private void OnPinPreviewMouseRightButtonDown(object sender, MouseButtonEventArgs e)
         {
             e.Handled = true;
-            if (ResizeHandles.IsMouseCaptureWithin) return;
+            if (_panCenter.HasValue || ResizeHandles.IsMouseCaptureWithin) return;
 
             if (_isSelectingOcr)
             {
@@ -955,6 +911,7 @@ namespace Greenshot.Pin
 
             if (_isAnnotating)
             {
+                if (_toolbarWindow?.FloatingToolbar.CloseOptions() == true) return;
                 if (AnnotationHost.IsEditingText)
                 {
                     AnnotationHost.CommitInlineText();
@@ -995,17 +952,26 @@ namespace Greenshot.Pin
             }
         }
 
+        private static readonly SolidColorBrush EditRim = FrozenRim(0xED, 0xE9, 0x36, 0x18);
+        private static readonly SolidColorBrush FocusRim = FrozenRim(0x88, 0xFF, 0xFF, 0xFF);
+        private static readonly SolidColorBrush RestRim = FrozenRim(0x3C, 0xFF, 0xFF, 0xFF);
+
+        private static SolidColorBrush FrozenRim(byte alpha, byte red, byte green, byte blue)
+        {
+            var brush = new SolidColorBrush(Color.FromArgb(alpha, red, green, blue));
+            brush.Freeze();
+            return brush;
+        }
+
         private uint GetCurrentRimArgb()
         {
-            if (_isClickThrough) return 0x92FFFFFFu;
-            if (_isSelectingOcr) return 0xE03CB371u;
-            if (_isAnnotating) return 0xDCFFFFFFu;
-            return (IsMouseOver || IsActive) ? 0x88FFFFFFu : 0x3CFFFFFFu;
+            var color = ((SolidColorBrush)(_isClickThrough ? ClickThroughRim.Stroke : RimBorder.BorderBrush)).Color;
+            return (uint)(color.A << 24 | color.R << 16 | color.G << 8 | color.B);
         }
 
         private bool TryBeginZoomProxy(double initialZoom, bool preserveCenter, System.Windows.Point? screenAnchorPx, Vector direction, double hudZoom)
         {
-            if (!IsVisible || !IsLoaded) return false;
+            if (!IsVisible || !IsLoaded || !SystemParameters.ClientAreaAnimation) return false;
             var hwnd = new WindowInteropHelper(this).Handle;
             if (hwnd == IntPtr.Zero) return false;
 
@@ -1044,7 +1010,9 @@ namespace Greenshot.Pin
             double baseTarget = _isWheelZooming ? _wheelTargetZoom : _zoom;
             double rawTarget = baseTarget * Math.Pow(WheelZoomFactor, wheelSteps);
             // Clean magnetic snap to exact 100% (1:1 pixels) when crossing or landing near 1.0
-            if ((baseTarget < 0.995 && rawTarget > 1.005) || (baseTarget > 1.005 && rawTarget < 0.995) || Math.Abs(rawTarget - 1.0) < 0.022)
+            // Only attract an approaching wheel to 1:1. Never swallow the first fine step away from it.
+            if ((baseTarget < 1.0 && rawTarget > baseTarget && rawTarget >= 0.978)
+                || (baseTarget > 1.0 && rawTarget < baseTarget && rawTarget <= 1.022))
             {
                 rawTarget = 1.0;
             }
@@ -1061,7 +1029,7 @@ namespace Greenshot.Pin
             {
                 // Anchor to exact physical window center so zooming stays rock-steady
                 var hwnd = new WindowInteropHelper(this).Handle;
-                if (hwnd != IntPtr.Zero && GetWindowRect(hwnd, out var rc) && rc.Right > rc.Left && rc.Bottom > rc.Top)
+                if (hwnd != IntPtr.Zero && TryGetPinBounds(hwnd, out var rc))
                 {
                     _wheelCenterPx = new System.Windows.Point((rc.Left + rc.Right) * 0.5, (rc.Top + rc.Bottom) * 0.5);
                 }
@@ -1104,9 +1072,9 @@ namespace Greenshot.Pin
                 if (!PinZoomProxy.CanRenderSize(dImgW + dPad * 2, dImgH + dPad * 2) ||
                     !_zoomProxy.RenderFrame(hwnd, Topmost, dX, dY, dImgW, dImgH, dPad, _showShadow, _pinOpacity, dScale, $"{Math.Round(_zoom * 100):0}%", GetCurrentRimArgb()))
                 {
+                    // Continue dragging natively past the proxy's maximum surface size.
                     CancelZoomSessionImmediate();
-                    PositionZoomWindow(_zoom, false, _dragAnchorPx, _dragDirection);
-                    UpdateZoomVisuals();
+                    _isBorderDragging = true;
                     ShowMicroHud($"{Math.Round(_zoom * 100):0}%");
                 }
                 return;
@@ -1297,7 +1265,7 @@ namespace Greenshot.Pin
 
         private void OnPinPreviewKeyUp(object sender, KeyEventArgs e)
         {
-            if (_isSelectingOcr && _isDraggingOcrRect && (e.Key == Key.LeftShift || e.Key == Key.RightShift))
+            if (_isSelectingOcr && OcrSelectOverlay.Dragging && (e.Key == Key.LeftShift || e.Key == Key.RightShift))
             {
                 RedrawPinOcrOverlay();
             }
@@ -1315,7 +1283,7 @@ namespace Greenshot.Pin
                 return;
             }
 
-            if (_isSelectingOcr && _isDraggingOcrRect && (e.Key == Key.LeftShift || e.Key == Key.RightShift))
+            if (_isSelectingOcr && OcrSelectOverlay.Dragging && (e.Key == Key.LeftShift || e.Key == Key.RightShift))
             {
                 RedrawPinOcrOverlay();
                 return;
@@ -1330,10 +1298,11 @@ namespace Greenshot.Pin
                 switch (e.Key)
                 {
                     case Key.A when _isSelectingOcr:
-                        _ocrModel.ToggleSelectAll();
+                        if (_ocrModel.LineCount > 0) _ocrModel.ToggleSelectAll();
                         e.Handled = true;
                         return;
                     case Key.C:
+                        if (e.IsRepeat) { e.Handled = true; return; }
                         if (_isSelectingOcr)
                         {
                             ConfirmPinOcrCopy(null);
@@ -1374,8 +1343,22 @@ namespace Greenshot.Pin
             {
                 switch (e.Key)
                 {
+                    case Key.Tab when _isAnnotating && _toolbarWindow != null:
+                        if (!e.IsRepeat)
+                        {
+                            _annotationToolsHidden = !_annotationToolsHidden;
+                            if (_annotationToolsHidden) _toolbarWindow.Hide();
+                            else
+                            {
+                                _toolbarWindow.Show();
+                                RepositionToolbar();
+                                _toolbarWindow.FloatingToolbar.PlayRevealAnimation();
+                            }
+                        }
+                        e.Handled = true;
+                        return;
                     case Key.Space:
-                        ToggleAnnotationMode();
+                        if (!e.IsRepeat) ToggleAnnotationMode();
                         e.Handled = true;
                         return;
 
@@ -1386,6 +1369,11 @@ namespace Greenshot.Pin
                         }
                         else if (_isAnnotating)
                         {
+                            if (_toolbarWindow?.FloatingToolbar.CloseOptions() == true)
+                            {
+                                e.Handled = true;
+                                return;
+                            }
                             if (AnnotationHost.SelectedItem != null)
                             {
                                 AnnotationHost.ClearSelection();
@@ -1448,7 +1436,7 @@ namespace Greenshot.Pin
                         e.Handled = true;
                         return;
 
-                    case Key.T when !_isAnnotating:
+                    case Key.T:
                         EnterOcrSelectMode();
                         e.Handled = true;
                         return;
@@ -1468,7 +1456,7 @@ namespace Greenshot.Pin
 
         private void ToggleAnnotationTool(AnnotationToolKind tool)
         {
-            AnnotationHost.ActiveTool = AnnotationHost.ActiveTool == tool ? AnnotationToolKind.Select : tool;
+            _toolbarWindow?.FloatingToolbar.ChooseTool(tool);
         }
 
         #endregion
@@ -1478,8 +1466,7 @@ namespace Greenshot.Pin
         private Bitmap RenderCurrentMergedBitmap()
         {
             AnnotationHost.CommitInlineText();
-            var items = AnnotationHost.CloneItems();
-            return AnnotationRenderer.RenderMergedBitmap(_cleanBaseBitmap, items);
+            return AnnotationHost.MergeCopy(_cleanBaseBitmap);
         }
 
         private void CopyMergedToClipboard()
@@ -1503,10 +1490,8 @@ namespace Greenshot.Pin
                 await System.Threading.Tasks.Task.Run(async () =>
                 {
                     using var content = ClipboardHelper.CreateContentOwningImage(ownedBitmap);
-                    if (content != null && content.HasData)
-                    {
-                        await ClipboardHelper.SetClipboardDataAsync(content.Contents).ConfigureAwait(false);
-                    }
+                    if (!content.HasData) throw new InvalidOperationException("No image format was encoded.");
+                    await ClipboardHelper.SetClipboardDataAsync(content.Contents).ConfigureAwait(false);
                 }).ConfigureAwait(false);
 #pragma warning restore RS0030
 
@@ -1520,7 +1505,9 @@ namespace Greenshot.Pin
             }
         }
 
-        private void SaveMergedToFile()
+        private void SaveMergedToFile() => SaveMergedToFileAsync().FireAndLog("Save image pin", Log);
+
+        private async Task SaveMergedToFileAsync()
         {
             try
             {
@@ -1551,15 +1538,18 @@ namespace Greenshot.Pin
                 using var merged = RenderCurrentMergedBitmap();
                 if (merged == null) return;
 
-                string ext = Path.GetExtension(dlg.FileName)?.ToLowerInvariant();
+                string path = dlg.FileName;
+                string ext = Path.GetExtension(path)?.ToLowerInvariant();
                 ImageFormat fmt = ext switch
                 {
                     ".jpg" or ".jpeg" => ImageFormat.Jpeg,
                     ".bmp" => ImageFormat.Bmp,
                     _ => ImageFormat.Png
                 };
-                merged.Save(dlg.FileName, fmt);
-                CinemaOsdWindow.ShowMessage($"已保存 · {Path.GetFileName(dlg.FileName)}");
+#pragma warning disable RS0030 // Encode the private snapshot and write it off the WPF dispatcher.
+                await Task.Run(() => merged.Save(path, fmt)).ConfigureAwait(false);
+#pragma warning restore RS0030
+                CinemaOsdWindow.ShowMessage($"已保存 · {Path.GetFileName(path)}");
             }
             catch (Exception ex)
             {
@@ -1573,7 +1563,8 @@ namespace Greenshot.Pin
         internal static bool TryTriggerActiveOcrPinText()
         {
             var inst = _activeOcrPinInstance;
-            if (inst == null || !inst._isSelectingOcr)
+            if (inst == null || !inst._isSelectingOcr || !inst.IsVisible
+                || (!inst.IsActive && inst._ocrToolbarWindow?.IsActive != true))
             {
                 return false;
             }
@@ -1599,18 +1590,9 @@ namespace Greenshot.Pin
 
             _isSelectingOcr = true;
             _activeOcrPinInstance = this;
-            _isDraggingOcrRect = false;
-            _ocrDoubleClickHandled = false;
-            _hoveredOcrLine = null;
-            _ocrDragAnchorLine = null;
-            _ocrSelectionRect = System.Windows.Rect.Empty;
-            int sessionId = ++_ocrSessionId;
 
-            OcrSelectOverlay.Width = _pixelWidth;
-            OcrSelectOverlay.Height = _pixelHeight;
+            OcrSelectOverlay.InverseScale = 1 / Math.Max(0.25, _zoom);
             OcrSelectOverlay.Visibility = Visibility.Visible;
-            OcrSelectOverlay.IsHitTestVisible = true;
-            OcrSelectOverlay.Cursor = Cursors.Cross;
 
             UpdateRimVisual();
             ShowOcrToolbarWindow();
@@ -1618,14 +1600,14 @@ namespace Greenshot.Pin
 
             if (_cachedOcrLines != null)
             {
-                OnPinOcrLinesReady(_cachedOcrLines, sessionId);
+                _ocrModel.SetLines(_cachedOcrLines);
             }
             else
             {
-                OcrBoxesLayer.Clear();
                 _ocrToolbarWindow?.ActionToolbar.SetRecognizingState();
                 RepositionToolbar();
-                _pendingOcrTask = RecognizePinLinesCoreAsync(sessionId);
+                _pendingOcrTask = OcrSelectOverlay.RecognizeAsync(RenderCurrentMergedBitmap,
+                    _ocrToolbarWindow.ActionToolbar, lines => _cachedOcrLines = lines);
                 _pendingOcrTask.FireAndLog("Recognize pinned image OCR lines", Log);
             }
         }
@@ -1640,20 +1622,9 @@ namespace Greenshot.Pin
             {
                 _activeOcrPinInstance = null;
             }
-            _isDraggingOcrRect = false;
-            _ocrDoubleClickHandled = false;
-            _hoveredOcrLine = null;
-            _ocrDragAnchorLine = null;
-            _ocrSelectionRect = System.Windows.Rect.Empty;
-            _ocrSessionId++;
-            _ocrModel.ClearSelection();
-            if (OcrSelectOverlay.IsMouseCaptured)
-            {
-                OcrSelectOverlay.ReleaseMouseCapture();
-            }
+            _pendingOcrTask = null;
             OcrSelectOverlay.Visibility = Visibility.Collapsed;
-            OcrSelectOverlay.IsHitTestVisible = false;
-            OcrBoxesLayer.Clear();
+            OcrSelectOverlay.Reset();
             CloseOcrToolbarWindow();
             UpdateRimVisual();
         }
@@ -1666,6 +1637,7 @@ namespace Greenshot.Pin
                 Owner = this,
                 Topmost = Topmost
             };
+            win.Activated += (_, _) => { if (_isSelectingOcr) _activeOcrPinInstance = this; };
             var tb = win.ActionToolbar;
             tb.SelectAllRequested += () => _ocrModel.ToggleSelectAll();
             tb.EditToggleRequested += TogglePinOcrEditor;
@@ -1747,221 +1719,7 @@ namespace Greenshot.Pin
                 {
                     tb.SyncEditorTextIfOpen(_ocrModel.BuildSelectedText(fallbackToAllIfEmpty: true));
                 }
-                _ = Dispatcher.BeginInvoke(new Action(RepositionToolbar), DispatcherPriority.Loaded);
             }
-            RedrawPinOcrOverlay();
-        }
-
-        private async Task<List<IOcrLineFeature>> RecognizePinLinesCoreAsync(int sessionId)
-        {
-            var ocrProvider = SimpleServiceProvider.Current.GetInstance<IOcrProvider>(isOptional: true);
-            if (ocrProvider == null)
-            {
-                await Dispatcher.InvokeAsync(() =>
-                {
-                    if (_isSelectingOcr && _ocrSessionId == sessionId)
-                    {
-                        ExitOcrSelectMode();
-                        CinemaOsdWindow.ShowMessage("当前系统未检测到 Windows OCR 引擎", 1800, isError: true);
-                    }
-                });
-                return new List<IOcrLineFeature>();
-            }
-
-            Bitmap snapshot;
-            try
-            {
-                snapshot = RenderCurrentMergedBitmap();
-            }
-            catch (Exception ex)
-            {
-                Log.Error("Failed to render pinned image for OCR", ex);
-                await Dispatcher.InvokeAsync(() =>
-                {
-                    if (_isSelectingOcr && _ocrSessionId == sessionId)
-                    {
-                        ExitOcrSelectMode();
-                        CinemaOsdWindow.ShowMessage("文字识别失败", 1600, isError: true);
-                    }
-                });
-                return new List<IOcrLineFeature>();
-            }
-
-            if (snapshot == null)
-            {
-                await Dispatcher.InvokeAsync(() =>
-                {
-                    if (_isSelectingOcr && _ocrSessionId == sessionId) ExitOcrSelectMode();
-                });
-                return new List<IOcrLineFeature>();
-            }
-
-            List<IOcrLineFeature> lines;
-            try
-            {
-                using (snapshot)
-                {
-                    lines = await ocrProvider.DoOcrAsync(snapshot).ConfigureAwait(false) ?? new List<IOcrLineFeature>();
-                }
-            }
-            catch (Exception ex)
-            {
-                Log.Error("Failed to run OCR on pinned image", ex);
-                await Dispatcher.InvokeAsync(() =>
-                {
-                    if (_isSelectingOcr && _ocrSessionId == sessionId)
-                    {
-                        ExitOcrSelectMode();
-                        CinemaOsdWindow.ShowMessage("文字识别失败", 1600, isError: true);
-                    }
-                });
-                return new List<IOcrLineFeature>();
-            }
-
-            await Dispatcher.InvokeAsync(() =>
-            {
-                if (_isSelectingOcr && _ocrSessionId == sessionId)
-                {
-                    _cachedOcrLines = lines;
-                    OnPinOcrLinesReady(lines, sessionId);
-                }
-            });
-            return lines;
-        }
-
-        private void OnPinOcrLinesReady(List<IOcrLineFeature> lines, int sessionId)
-        {
-            if (!_isSelectingOcr || _ocrSessionId != sessionId) return;
-
-            if (lines == null || lines.Count == 0)
-            {
-                ExitOcrSelectMode();
-                CinemaOsdWindow.ShowMessage("未识别到文字", 1600);
-                return;
-            }
-
-            _ocrModel.SetLines(lines);
-            _ocrToolbarWindow?.ActionToolbar.UpdateFromModel(_ocrModel);
-            RepositionToolbar();
-            RedrawPinOcrOverlay();
-        }
-
-        private void OnOcrOverlayMouseDown(object sender, MouseButtonEventArgs e)
-        {
-            if (!_isSelectingOcr || _ocrModel.LineCount == 0) return;
-            e.Handled = true;
-            var pt = ClampToImageStage(e.GetPosition(OcrSelectOverlay));
-
-            // Double-click any text line -> instant copy that line & exit OCR mode
-            if (e.ClickCount == 2)
-            {
-                var clickedLine = _ocrModel.FindLineAt(pt);
-                if (clickedLine != null)
-                {
-                    _ocrDoubleClickHandled = true;
-                    string singleText = _ocrModel.BuildSingleLineText(clickedLine);
-                    if (!string.IsNullOrWhiteSpace(singleText))
-                    {
-                        ExitOcrSelectMode();
-                        CopyOcrTextToClipboardAsync(singleText).FireAndLog("Copy double-clicked OCR line", Log);
-                        return;
-                    }
-                }
-            }
-
-            _ocrDoubleClickHandled = false;
-            _ocrDragStart = pt;
-            _ocrDragAnchorLine = _ocrModel.FindLineAt(pt);
-            _ocrSelectionRect = new System.Windows.Rect(pt, pt);
-            _isDraggingOcrRect = true;
-            OcrSelectOverlay.CaptureMouse();
-            RedrawPinOcrOverlay();
-        }
-
-        private void OnOcrOverlayMouseMove(object sender, MouseEventArgs e)
-        {
-            if (!_isSelectingOcr || _ocrModel.LineCount == 0) return;
-            e.Handled = true;
-            var cur = ClampToImageStage(e.GetPosition(OcrSelectOverlay));
-
-            if (_isDraggingOcrRect)
-            {
-                double x = Math.Min(_ocrDragStart.X, cur.X);
-                double y = Math.Min(_ocrDragStart.Y, cur.Y);
-                double w = Math.Abs(cur.X - _ocrDragStart.X);
-                double h = Math.Abs(cur.Y - _ocrDragStart.Y);
-                _ocrSelectionRect = new System.Windows.Rect(x, y, w, h);
-                RedrawPinOcrOverlay();
-                return;
-            }
-
-            var hovered = _ocrModel.FindLineAt(cur);
-            if (!ReferenceEquals(hovered, _hoveredOcrLine))
-            {
-                _hoveredOcrLine = hovered;
-                OcrSelectOverlay.Cursor = hovered != null ? Cursors.Hand : Cursors.Cross;
-                RedrawPinOcrOverlay();
-            }
-        }
-
-        private void OnOcrOverlayMouseLeave(object sender, MouseEventArgs e)
-        {
-            if (!_isSelectingOcr || _isDraggingOcrRect) return;
-            if (_hoveredOcrLine != null)
-            {
-                _hoveredOcrLine = null;
-                OcrSelectOverlay.Cursor = Cursors.Cross;
-                RedrawPinOcrOverlay();
-            }
-        }
-
-        private void OnOcrOverlayMouseUp(object sender, MouseButtonEventArgs e)
-        {
-            if (_ocrDoubleClickHandled)
-            {
-                _ocrDoubleClickHandled = false;
-                e.Handled = true;
-                return;
-            }
-            if (!_isSelectingOcr || !_isDraggingOcrRect) return;
-            e.Handled = true;
-            _isDraggingOcrRect = false;
-            if (OcrSelectOverlay.IsMouseCaptured)
-            {
-                OcrSelectOverlay.ReleaseMouseCapture();
-            }
-
-            var end = ClampToImageStage(e.GetPosition(OcrSelectOverlay));
-            double x = Math.Min(_ocrDragStart.X, end.X);
-            double y = Math.Min(_ocrDragStart.Y, end.Y);
-            double w = Math.Abs(end.X - _ocrDragStart.X);
-            double h = Math.Abs(end.Y - _ocrDragStart.Y);
-            var dragged = new System.Windows.Rect(x, y, w, h);
-            _ocrSelectionRect = System.Windows.Rect.Empty;
-            var anchor = _ocrDragAnchorLine;
-            _ocrDragAnchorLine = null;
-
-            if (w >= 4 || h >= 4)
-            {
-                bool shiftHeld = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
-                if (!_ocrModel.CommitDrag(dragged, anchor, shiftHeld))
-                {
-                    RedrawPinOcrOverlay();
-                }
-                return;
-            }
-
-            // Single click: toggle whole line (cumulative skip-line selection), or click empty space to clear selection
-            var clickedLine = _ocrModel.FindLineAt(end);
-            if (clickedLine != null)
-            {
-                _ocrModel.ToggleLine(clickedLine);
-            }
-            else
-            {
-                _ocrModel.ClearSelection();
-            }
-            RedrawPinOcrOverlay();
         }
 
         internal string ExtractSelectedOcrText(NativeRect filterBounds)
@@ -1978,6 +1736,7 @@ namespace Greenshot.Pin
 
         private void ConfirmPinOcrCopy(string editorTextOverride)
         {
+            if (!_isSelectingOcr || _cachedOcrLines == null || _ocrModel.LineCount == 0) return;
             string text = editorTextOverride
                 ?? _ocrToolbarWindow?.ActionToolbar.GetActiveEditorTextOrNull()
                 ?? _ocrModel.BuildSelectedText(fallbackToAllIfEmpty: true);
@@ -1994,6 +1753,7 @@ namespace Greenshot.Pin
 
         private void ConfirmPinOcrPinText(string editorTextOverride)
         {
+            if (!_isSelectingOcr || _cachedOcrLines == null || _ocrModel.LineCount == 0) return;
             string text = editorTextOverride
                 ?? _ocrToolbarWindow?.ActionToolbar.GetActiveEditorTextOrNull()
                 ?? _ocrModel.BuildSelectedText(fallbackToAllIfEmpty: true);
@@ -2027,24 +1787,8 @@ namespace Greenshot.Pin
 
         private void RedrawPinOcrOverlay()
         {
-            if (!_isSelectingOcr || _ocrModel.LineCount == 0)
-            {
-                OcrBoxesLayer.Clear();
-                return;
-            }
-
-            double invScale = 1.0 / Math.Max(0.25, _zoom);
-            bool shiftHeld = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
-            using var dc = OcrBoxesLayer.Open();
-            OcrSelectionRenderer.DrawBackgroundLines(dc, _ocrModel, invScale);
-            OcrSelectionRenderer.DrawInteractiveState(dc, _ocrModel, _hoveredOcrLine, _isDraggingOcrRect, _ocrSelectionRect, _ocrDragAnchorLine, shiftHeld, invScale);
-        }
-
-        private System.Windows.Point ClampToImageStage(System.Windows.Point pt)
-        {
-            return new System.Windows.Point(
-                Math.Max(0.0, Math.Min(_pixelWidth, pt.X)),
-                Math.Max(0.0, Math.Min(_pixelHeight, pt.Y)));
+            OcrSelectOverlay.InverseScale = 1 / Math.Max(0.25, _zoom);
+            OcrSelectOverlay.InvalidateVisual();
         }
 
         internal ContextMenu BuildContextMenu()
@@ -2053,16 +1797,16 @@ namespace Greenshot.Pin
 
             // Group 1: Content Actions (4)
             menu.Items.Add(ThemedMenu.CreateVectorItem("复制",
-                "M 5,2.5 H 12 A 1,1 0 0 1 13,3.5 V 11 A 1,1 0 0 1 12,12 H 6 A 1,1 0 0 1 5,11 Z M 3,5.5 V 12.5 A 1,1 0 0 0 4,13.5 H 10",
-                "Ctrl+C", CopyMergedToClipboard));
+                "Menu.copy",
+                "Ctrl + C", CopyMergedToClipboard));
             menu.Items.Add(ThemedMenu.CreateVectorItem("另存为",
-                "M 3,3 A 1,1 0 0 1 4,2 H 10.5 L 13,4.5 V 13 A 1,1 0 0 1 12,14 H 4 A 1,1 0 0 1 3,13 Z M 5.5,14 V 9.5 H 10.5 V 14 M 5.5,2 V 5.2 H 9.5",
-                "Ctrl+S", SaveMergedToFile));
+                "Menu.save",
+                "Ctrl + S", SaveMergedToFile));
             menu.Items.Add(ThemedMenu.CreateVectorItem("识别文字",
-                "M 2,5 V 2 H 5 M 11,2 H 14 V 5 M 2,11 V 14 H 5 M 11,14 H 14 V 11 M 5,6.5 H 11 M 5,9.5 H 9",
+                "Menu.ocr",
                 "T", EnterOcrSelectMode));
             menu.Items.Add(ThemedMenu.CreateVectorItem(_isAnnotating ? "退出标注" : "标注",
-                "M 11.2,2.8 L 13.2,4.8 L 5.5,12.5 L 2.5,13.5 L 3.5,10.5 Z",
+                "Menu.pen",
                 "Space", ToggleAnnotationMode));
 
             menu.Items.Add(ThemedMenu.CreateSeparator());
@@ -2070,12 +1814,12 @@ namespace Greenshot.Pin
             // Group 2: Transform & Window (3 at rest; +1 dynamic reset when zoomed != 100%)
             if (Math.Abs(_zoom - 1.0) >= 0.01)
             {
-                menu.Items.Add(ThemedMenu.CreateVectorItem($"还原 100% ({Math.Round(_zoom * 100):0}%)",
-                    "M 7.5,3 A 4.5,4.5 0 1 0 7.5,12 A 4.5,4.5 0 1 0 7.5,3 M 11,11 L 13.5,13.5",
+                menu.Items.Add(ThemedMenu.CreateVectorItem("还原 100%",
+                    "Menu.reset",
                     "1", () => SetZoom(1.0)));
             }
             menu.Items.Add(ThemedMenu.CreateVectorItem("旋转 90°",
-                "M 12.5,8 A 4.8,4.8 0 1 1 10.5,4 M 12.5,3 V 6.5 H 9",
+                "Menu.rotate",
                 "R", Rotate90Clockwise));
 
             var passItem = ThemedMenu.CreateCheckItem("鼠标穿透", _isClickThrough, v =>
@@ -2083,13 +1827,13 @@ namespace Greenshot.Pin
                 SetClickThrough(v);
                 CinemaOsdWindow.ShowMessage(v ? "已开启鼠标穿透 · Alt+F3 恢复" : "已解除鼠标穿透");
             });
-            passItem.Icon = ThemedMenu.CreateVectorGlyph("M 3,2.5 L 7,13 L 8.8,8.8 L 13,7 Z");
-            passItem.InputGestureText = "Ctrl+T";
+            passItem.Icon = ThemedMenu.CreateVectorGlyph("Menu.pass");
+            passItem.InputGestureText = "Ctrl + T";
             menu.Items.Add(passItem);
 
             // Fold infrequent appearance & pin-level window switches into a clean submenu
             var appearanceSub = ThemedMenu.CreateVectorItem("外观与置顶",
-                "M 3,4.5 H 13 M 3,8 H 13 M 3,11.5 H 13");
+                "Menu.layer");
             appearanceSub.Items.Add(ThemedMenu.CreateCheckItem("始终置顶", Topmost, v =>
             {
                 Topmost = v;
@@ -2099,8 +1843,8 @@ namespace Greenshot.Pin
             appearanceSub.Items.Add(ThemedMenu.CreateCheckItem("窗口阴影", _showShadow, SetShadowVisible));
             appearanceSub.Items.Add(ThemedMenu.CreateSeparator());
 
-            var opacitySub = ThemedMenu.CreateItem($"透明度 ({Math.Round(_pinOpacity * 100):0}%)");
-            foreach (int pct in new[] { 100, 80, 60, 40, 20 })
+            var opacitySub = ThemedMenu.CreateVectorItem("不透明度", "Menu.layer", $"{Math.Round(_pinOpacity * 100):0}%");
+            foreach (int pct in new[] { 100, 90, 80, 70, 60, 50, 40, 30, 20, 10 })
             {
                 double val = pct / 100.0;
                 opacitySub.Items.Add(ThemedMenu.CreateCheckItem($"{pct}%", Math.Abs(_pinOpacity - val) < 0.05, _ => SetPinOpacity(val)));
@@ -2112,7 +1856,7 @@ namespace Greenshot.Pin
 
             // Group 3: Close (1)
             menu.Items.Add(ThemedMenu.CreateVectorItem("关闭",
-                "M 4.5,4.5 L 11.5,11.5 M 11.5,4.5 L 4.5,11.5",
+                "Menu.close",
                 "Esc", Close));
 
             return menu;

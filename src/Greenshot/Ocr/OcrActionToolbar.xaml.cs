@@ -2,19 +2,23 @@ using System;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
-using System.Windows.Media;
-using System.Windows.Media.Animation;
+using Greenshot.Styles;
 
 namespace Greenshot.Ocr
 {
     /// <summary>
-    /// Minimalist smoked-obsidian floating action bar + expandable inline TextBox editor for interactive OCR selection.
+    /// Fixed-size action row and optional editor shared by OCR hosts.
     /// Shared across CaptureWindow (T mode) and ImagePinWindow (T mode via PinOcrToolbarWindow).
     /// </summary>
     public partial class OcrActionToolbar : UserControl
     {
         private bool _isEditorOpen;
         private bool _expandDownward;
+        private bool _settingText;
+        private bool _edited;
+        private string _editorSource;
+        private string _pendingSource;
+        private bool _allSelected;
 
         public event Action SelectAllRequested;
         public event Action EditToggleRequested;
@@ -49,87 +53,85 @@ namespace Greenshot.Ocr
                 if (value)
                 {
                     Grid.SetRow(EditorDrawer, 2);
-                    EditorDrawer.Margin = new Thickness(0, 6, 0, 0);
+                    EditorDrawer.Margin = new Thickness(0, 8, 0, 0);
                 }
                 else
                 {
                     Grid.SetRow(EditorDrawer, 0);
-                    EditorDrawer.Margin = new Thickness(0, 0, 0, 6);
+                    EditorDrawer.Margin = new Thickness(0, 0, 0, 8);
                 }
             }
         }
 
-        public void PlayRevealAnimation()
-        {
-            if (!SystemParameters.ClientAreaAnimation)
-            {
-                MainBarContainer.Opacity = 1.0;
-                MainBarContainer.RenderTransform = Transform.Identity;
-                return;
-            }
+        public void PlayRevealAnimation() => PorcelainMotion.Reveal(MainBarContainer);
 
-            var tt = new TranslateTransform(0, 5);
-            MainBarContainer.RenderTransform = tt;
-            MainBarContainer.Opacity = 0.0;
-            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-            var dur = TimeSpan.FromMilliseconds(120);
-            MainBarContainer.BeginAnimation(OpacityProperty, new DoubleAnimation(0.0, 1.0, dur) { EasingFunction = ease });
-            tt.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(5.0, 0.0, dur) { EasingFunction = ease });
+        // Choose an anchor once for both states. Opening the editor must not move the buttons.
+        internal Point PlaceBeside(Rect selection, Size monitor)
+        {
+            const double edge = 10, gap = 14;
+            double full = MainBarContainer.Height + EditorDrawer.Height + 8;
+            double scale = Math.Min(1, Math.Min(Math.Max(1, monitor.Width - edge * 2) / RootGrid.Width,
+                Math.Max(1, monitor.Height - edge * 2) / full));
+            MaxWidth = RootGrid.Width * scale;
+            double height = MainBarContainer.Height * scale;
+            double drawer = full * scale - height;
+            double x = Math.Max(edge, Math.Min(selection.Left + (selection.Width - MaxWidth) / 2, monitor.Width - edge - MaxWidth));
+            double last = Math.Max(edge, monitor.Height - height - edge);
+            double below = selection.Bottom + gap;
+            double above = selection.Top - gap - height;
+            double bar = below + drawer <= last ? below
+                : above - drawer >= edge ? above
+                : below <= last ? below : above >= edge ? above : last;
+            bar = Math.Max(edge, Math.Min(bar, last));
+            ExpandEditorDownward = bar + drawer <= last || (bar - drawer < edge && bar <= (last + edge) / 2);
+            bar = ExpandEditorDownward ? Math.Min(bar, last - drawer) : Math.Max(bar, edge + drawer);
+            return new Point(x, bar - (IsEditorOpen && !ExpandEditorDownward ? drawer : 0));
         }
 
-        public void SetRecognizingState()
+        public void SetRecognizingState() => SetUnavailable("正在识别文字…");
+
+        internal void SetUnavailable(string message)
         {
-            StatusText.Text = "正在识别文字...";
-            BtnSelectAll.IsEnabled = false;
-            BtnEdit.IsEnabled = false;
-            BtnPinText.IsEnabled = false;
-            BtnCopy.IsEnabled = false;
-            CopyBtnLabel.Text = "复制";
+            _allSelected = false;
+            ResetEditor();
+            BtnSelectAll.Tag = null;
+            BtnSelectAll.Content = "全选";
+            StatusText.Text = message;
+            BtnSelectAll.IsEnabled = BtnEdit.IsEnabled = BtnPinText.IsEnabled = BtnCopy.IsEnabled = false;
         }
 
         public void UpdateFromModel(OcrSelectionModel model)
         {
             if (model == null || model.LineCount == 0)
             {
-                StatusText.Text = "未识别到文字";
-                BtnSelectAll.IsEnabled = false;
-                BtnEdit.IsEnabled = false;
-                BtnPinText.IsEnabled = false;
-                BtnCopy.IsEnabled = false;
+                SetUnavailable("未识别到文字");
                 return;
             }
 
-            BtnSelectAll.IsEnabled = true;
-            BtnEdit.IsEnabled = true;
-            BtnPinText.IsEnabled = true;
-            BtnCopy.IsEnabled = true;
-
-            if (model.HasSelection)
-            {
-                StatusText.Text = $"已选 {model.SelectedLineCount} 处 · {model.SelectedCharCount} 字";
-                CopyBtnLabel.Text = "复制";
-            }
-            else
-            {
-                StatusText.Text = $"共 {model.LineCount} 行 · 点击跳选 / 行内划字";
-                CopyBtnLabel.Text = "复制全部";
-            }
-
-            BtnSelectAll.Content = model.IsAllSelected ? "取消全选" : "全选";
-            BtnSelectAll.Tag = model.IsAllSelected ? "Active" : null;
+            BtnSelectAll.IsEnabled = BtnEdit.IsEnabled = BtnPinText.IsEnabled = BtnCopy.IsEnabled = true;
+            _allSelected = model.IsAllSelected;
+            StatusText.Text = model.HasSelection ? $"已选 {model.SelectedLineCount} 行" : $"共 {model.LineCount} 行 · 点击选择";
+            UpdateEditorLabels();
+            BtnSelectAll.Content = !_isEditorOpen && _allSelected ? "取消全选" : "全选";
+            BtnSelectAll.Tag = !_isEditorOpen && _allSelected ? "Selected" : null;
         }
 
         public void OpenEditor(string initialText)
         {
             _isEditorOpen = true;
-            EditorTextBox.Text = initialText ?? string.Empty;
+            SyncEditorTextIfOpen(initialText);
+            UpdateEditorLabels();
+            BtnSelectAll.Content = "全选";
+            BtnSelectAll.Tag = null;
             EditorDrawer.Visibility = Visibility.Visible;
-            BtnEdit.Tag = "Active";
+            BtnEdit.Tag = "Selected";
+            PorcelainMotion.Reveal(EditorDrawer);
             EditorStateChanged?.Invoke(true);
             LayoutMetricsChanged?.Invoke();
 
             _ = Dispatcher.BeginInvoke(new Action(() =>
             {
+                if (!_isEditorOpen) return;
                 EditorTextBox.Focus();
                 EditorTextBox.CaretIndex = EditorTextBox.Text.Length;
             }), System.Windows.Threading.DispatcherPriority.Input);
@@ -139,11 +141,65 @@ namespace Greenshot.Ocr
         {
             if (!_isEditorOpen) return;
             string next = text ?? string.Empty;
-            if (!string.Equals(EditorTextBox.Text, next, StringComparison.Ordinal))
+            if (_edited)
             {
-                EditorTextBox.Text = next;
-                EditorTextBox.CaretIndex = next.Length;
+                // A selection change or a late monitor result must not overwrite corrections.
+                _pendingSource = string.Equals(next, _editorSource, StringComparison.Ordinal) ? null : next;
+                UpdateEditorLabels();
+                return;
             }
+
+            if (string.Equals(next, _editorSource, StringComparison.Ordinal)) return;
+            ReplaceEditorSource(next);
+        }
+
+        private void ReplaceEditorSource(string text)
+        {
+            _editorSource = text;
+            _pendingSource = null;
+            _edited = false;
+            _settingText = true;
+            try
+            {
+                EditorTextBox.Text = text;
+                EditorTextBox.CaretIndex = EditorTextBox.Text.Length;
+            }
+            finally
+            {
+                _settingText = false;
+            }
+            UpdateEditorLabels();
+        }
+
+        private void EditorTextBox_TextChanged(object sender, TextChangedEventArgs e)
+        {
+            if (_settingText || !_isEditorOpen || _edited) return;
+            _edited = true;
+            UpdateEditorLabels();
+        }
+
+        private void OnUseSelectionClick(object sender, RoutedEventArgs e)
+        {
+            if (_pendingSource == null) return;
+            ReplaceEditorSource(_pendingSource);
+            EditorTextBox.Focus();
+        }
+
+        private void UpdateEditorLabels()
+        {
+            bool changed = _pendingSource != null;
+            UseSelection.Visibility = changed ? Visibility.Visible : Visibility.Collapsed;
+            BtnEdit.Content = _isEditorOpen ? "收起" : _edited ? "草稿" : "校对";
+            BtnCopy.ToolTip = _isEditorOpen ? "复制选中的文字或全部校对内容 (Ctrl+Enter)" : "复制文字 (Enter / Ctrl+C)";
+        }
+
+        public void ResetEditor()
+        {
+            CloseEditor();
+            _editorSource = _pendingSource = null;
+            _edited = false;
+            if (EditorTextBox.Text.Length != 0) EditorTextBox.Clear();
+            UpdateEditorLabels();
         }
 
         public void CloseEditor()
@@ -152,6 +208,9 @@ namespace Greenshot.Ocr
             _isEditorOpen = false;
             EditorDrawer.Visibility = Visibility.Collapsed;
             BtnEdit.Tag = null;
+            UpdateEditorLabels();
+            BtnSelectAll.Content = _allSelected ? "取消全选" : "全选";
+            BtnSelectAll.Tag = _allSelected ? "Selected" : null;
             EditorStateChanged?.Invoke(false);
             LayoutMetricsChanged?.Invoke();
         }
