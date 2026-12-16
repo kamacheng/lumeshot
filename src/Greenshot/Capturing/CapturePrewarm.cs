@@ -21,11 +21,16 @@
 
 
 using System;
+using System.Drawing;
+using System.IO;
 using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
+using Dapplo.Ini;
 using Greenshot.Base.Capturing;
 using Greenshot.Base.Core;
+using Greenshot.Base.Core.FileFormat;
+using Greenshot.Base.Interfaces.Plugin;
 using Greenshot.Capturing.Views;
 using log4net;
 
@@ -91,9 +96,38 @@ namespace Greenshot.Capturing
                 {
                     Log.Debug("Couldn't load PresentationFramework.Aero2", ex);
                 }
-                return JitPrewarm.PrepareMethods(new[] { typeof(CaptureWindow).Assembly, typeof(ScreenCapture).Assembly }, CaptureNamespaces, cancellationToken);
+                int count = JitPrewarm.PrepareMethods(new[] { typeof(CaptureWindow).Assembly, typeof(ScreenCapture).Assembly }, CaptureNamespaces, cancellationToken);
+                cancellationToken.ThrowIfCancellationRequested();
+                try
+                {
+                    PrewarmQuickSave();
+                }
+                catch (Exception ex)
+                {
+                    Log.Debug("Could not prewarm the quick-save encoder", ex);
+                }
+                return count;
             }, cancellationToken).ConfigureAwait(false);
             Log.DebugFormat("Prepared the interactive capture, {0} methods were JIT-compiled.", preparedMethods);
+        }
+
+        private static void PrewarmQuickSave()
+        {
+            if (!IniConfigRegistry.TryGetSection<ICoreConfiguration>(out var config) ||
+                string.IsNullOrWhiteSpace(config.QuickSaveFullscreenHotkey) ||
+                !WellKnownFileFormats.IsEqualFormat(WellKnownFileFormats.Png, config.OutputFileFormat))
+            {
+                return;
+            }
+
+            // Warm the real truecolor encoder without capturing the desktop or creating a file.
+            using var frame = new Bitmap(8, 8);
+            using (var graphics = Graphics.FromImage(frame))
+            {
+                graphics.Clear(Color.Black);
+            }
+            using var buffer = new MemoryStream();
+            PngOptimizer.Save(frame, buffer, new SurfaceOutputSettings { PreferFastPng = true, DisableReduceColors = true });
         }
     }
 }

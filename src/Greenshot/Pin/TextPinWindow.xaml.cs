@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
@@ -9,6 +10,7 @@ using System.Windows.Media;
 using System.Windows.Media.Animation;
 using Greenshot.Base.Wpf;
 using Greenshot.Shell;
+using Greenshot.Styles;
 using log4net;
 using Screen = System.Windows.Forms.Screen;
 
@@ -193,9 +195,35 @@ namespace Greenshot.Pin
             return 1.0;
         }
 
+        private static string[] TableColumns(string text)
+        {
+            var rows = text.Replace("\r\n", "\n").Split('\n').Select(r => r.Split('\t')).ToArray();
+            // Mixed notes can contain prose or indented code. Keep those in their original layout.
+            if (rows.Length < 2 || rows.Any(r => r.Length < 2 || r.Length > 24)) return null;
+            int count = rows.Max(r => r.Length);
+            var columns = new string[count];
+            for (int i = 0; i < count; i++)
+                columns[i] = string.Join(Environment.NewLine, rows.Select(row => i < row.Length ? row[i] : string.Empty));
+            return columns;
+        }
+
+        private void DisplayNote()
+        {
+            bool tabular = _displayText.Contains("\t");
+            NoteTextBlock.TextWrapping = tabular ? TextWrapping.NoWrap : TextWrapping.Wrap;
+            TextScroller.HorizontalScrollBarVisibility = tabular ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled;
+            var columns = tabular ? TableColumns(_displayText) : null;
+            NoteTextBlock.Visibility = columns == null ? Visibility.Visible : Visibility.Collapsed;
+            NoteTextBlock.Text = columns == null ? _displayText : string.Empty;
+            NoteColumns.ItemsSource = columns;
+            NoteColumns.Visibility = columns == null ? Visibility.Collapsed : Visibility.Visible;
+            if (columns != null)
+                _baseNaturalLineWidth = columns.Sum(column => ComputeBaseNaturalWidth(column, _noteTypeface) + 24);
+        }
+
         private void InitializeCommon()
         {
-            NoteTextBlock.Text = _displayText;
+            DisplayNote();
             ApplyFontSizeMetrics();
 
             _initialComputedSize = ComputeCardSize(_noteFontSize);
@@ -331,7 +359,12 @@ namespace Greenshot.Pin
             _isEditingNote = true;
             NoteEditorBox.FontSize = _noteFontSize;
             TextBlock.SetLineHeight(NoteEditorBox, NoteTextBlock.LineHeight);
+            bool tabular = _text.Contains("\t");
+            NoteEditorBox.TextWrapping = tabular ? TextWrapping.NoWrap : TextWrapping.Wrap;
+            NoteEditorBox.HorizontalScrollBarVisibility = tabular ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled;
             NoteEditorBox.Text = _text;
+            EditHint.Visibility = Visibility.Visible;
+            PorcelainMotion.Reveal(EditHint, 115);
             TextScroller.Visibility = Visibility.Collapsed;
             NoteEditorBox.Visibility = Visibility.Visible;
             HoverActions.BeginAnimation(OpacityProperty, null);
@@ -341,6 +374,7 @@ namespace Greenshot.Pin
 
             _ = Dispatcher.BeginInvoke(new Action(() =>
             {
+                if (!_isEditingNote) return;
                 NoteEditorBox.Focus();
                 NoteEditorBox.CaretIndex = NoteEditorBox.Text.Length;
             }), System.Windows.Threading.DispatcherPriority.Input);
@@ -352,7 +386,7 @@ namespace Greenshot.Pin
             _isEditingNote = false;
 
             string updated = (NoteEditorBox.Text ?? string.Empty).TrimEnd('\r', '\n');
-            NoteEditorBox.Visibility = Visibility.Collapsed;
+            NoteEditorBox.Visibility = EditHint.Visibility = Visibility.Collapsed;
             TextScroller.Visibility = Visibility.Visible;
             HoverActions.Visibility = Visibility.Visible;
             FadeHoverActions(IsMouseOver && !_isClickThrough ? 1.0 : 0.0);
@@ -364,7 +398,7 @@ namespace Greenshot.Pin
                 _measureText = BuildMeasureText(_displayText);
                 _baseNaturalLineWidth = ComputeBaseNaturalWidth(_measureText, _noteTypeface);
                 _overflowAtMinFontSize = double.MaxValue;
-                NoteTextBlock.Text = _displayText;
+                DisplayNote();
                 FitCardToContent(preserveCenter: true);
                 CinemaOsdWindow.ShowMessage("便签内容已更新", 1000);
             }
@@ -420,6 +454,7 @@ namespace Greenshot.Pin
             foreach (var line in text.Split(new[] { "\r\n", "\n" }, StringSplitOptions.None))
             {
                 if (++lineCount > 60) break;
+                if (line.Length == 0) continue;
                 string sample = line.Length > 120 ? line.Substring(0, 120) : line;
                 var ft = new FormattedText(sample, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, typeface, DefaultFontSize, Brushes.White, 1.0);
                 if (ft.WidthIncludingTrailingWhitespace > maxW)
@@ -434,7 +469,7 @@ namespace Greenshot.Pin
         {
             double scale = fontSize / DefaultFontSize;
             double scaledNaturalW = _baseNaturalLineWidth * scale;
-            double preferredWidth = _measureText.IndexOf('\n') >= 0 ? 330 : MinCardWidth;
+            double preferredWidth = _measureText.IndexOf('\n') >= 0 ? 360 : MinCardWidth;
             double targetW = Math.Max(preferredWidth, Math.Min(MaxCardWidth, Math.Ceiling(scaledNaturalW + 58.0)));
             double innerW = Math.Max(120.0, targetW - 42.0);
 
@@ -442,6 +477,16 @@ namespace Greenshot.Pin
             if (fontSize >= _overflowAtMinFontSize && targetW >= MaxCardWidth - 0.5)
             {
                 return new Size(Math.Round(targetW), MaxCardHeight);
+            }
+
+            // A no-wrap table grows with the number of rows, never with the width of a cell.
+            if (NoteTextBlock.TextWrapping == TextWrapping.NoWrap)
+            {
+                int rows = 1;
+                foreach (var c in _displayText)
+                    if (c == '\n') rows++;
+                double tableHeight = Math.Min(MaxCardHeight, rows * Math.Round(fontSize * (26.0 / 15)) + 86);
+                return new Size(Math.Round(targetW), Math.Max(MinCardHeight, tableHeight));
             }
 
             var ft = new FormattedText(
@@ -613,7 +658,9 @@ namespace Greenshot.Pin
             if (shiftDown)
             {
                 e.Handled = true;
-                TextScroller.ScrollToVerticalOffset(TextScroller.VerticalOffset - e.Delta * 0.65);
+                if (TextScroller.ScrollableWidth > 0)
+                    TextScroller.ScrollToHorizontalOffset(TextScroller.HorizontalOffset - e.Delta * 0.65);
+                else TextScroller.ScrollToVerticalOffset(TextScroller.VerticalOffset - e.Delta * 0.65);
                 return;
             }
 
@@ -678,6 +725,7 @@ namespace Greenshot.Pin
             }
         }
 
+        private void OnEditClick(object sender, RoutedEventArgs e) => BeginInlineEdit();
         private void OnCopyClick(object sender, RoutedEventArgs e) => CopyTextToClipboard();
         private void OnCloseClick(object sender, RoutedEventArgs e) => Close();
 

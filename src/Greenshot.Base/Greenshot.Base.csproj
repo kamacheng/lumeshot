@@ -22,6 +22,7 @@
     <PackageReference Include="Dapplo.Windows.Dpi" Version="3.33.2" />
     <PackageReference Include="Dapplo.Windows.Gdi32" Version="3.33.2" />
     <PackageReference Include="Dapplo.Windows.Icons" Version="3.33.2" />
+    <PackageReference Include="Dapplo.Windows.Imaging" Version="3.33.2" />
     <PackageReference Include="Dapplo.Windows.Input" Version="3.33.2" />
     <PackageReference Include="Dapplo.Windows.Kernel32" Version="3.33.2" />
     <PackageReference Include="Dapplo.Windows.Multimedia" Version="3.33.2" />

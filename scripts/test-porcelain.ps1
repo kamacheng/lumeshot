@@ -6,7 +6,7 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $bin = Join-Path $root 'src\Greenshot\bin\Release-Light\net480'
 $manifest = Join-Path $root 'src\Greenshot\greenshot.manifest'
-$testSource = Join-Path $root 'tests\PorcelainSmoke.cs'
+$testSource = @('tests\PorcelainSmoke.cs','tests\PorcelainGallery.cs') | ForEach-Object { Join-Path $root $_ }
 $out = Join-Path $root 'src\Greenshot\obj\PorcelainTests'
 $fx = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319'
 if (-not (Test-Path -LiteralPath "$bin\LumeShot.exe")) {

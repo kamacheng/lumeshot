@@ -27,6 +27,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Media.Animation;
 using Dapplo.Ini;
 using Dapplo.Windows.User32;
 using Greenshot.Base.Core;
@@ -75,6 +76,9 @@ namespace Greenshot.Base.Wpf
             var themeManager = ThemeManager.Instance;
             ApplyPalette(menu, followTaskbar ? themeManager.TaskbarPalette : themeManager.CurrentPalette);
             menu.Style = (Style)Styles[followTaskbar ? "TrayMenuStyle" : "GreenshotContextMenuStyle"];
+            if (SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast)
+                menu.Opened += (_, _) => menu.BeginAnimation(UIElement.OpacityProperty,
+                    new DoubleAnimation(.5, 1, TimeSpan.FromMilliseconds(95)) { FillBehavior = FillBehavior.Stop });
             return menu;
         }
 
@@ -104,7 +108,7 @@ namespace Greenshot.Base.Wpf
             menu.Resources["GreenshotMenu.CheckBackground"] = PorcelainPalette.Wash;
             menu.Resources["GreenshotMenu.Accent"] = PorcelainPalette.Accent;
             menu.Resources["GreenshotMenu.Muted"] = PorcelainPalette.MutedInk;
-            menu.Resources["GreenshotMenu.Hover"] = PorcelainPalette.Wash;
+            menu.Resources["GreenshotMenu.Hover"] = Brushes.Transparent;
             menu.Resources["GreenshotMenu.HoverForeground"] = PorcelainPalette.Accent;
         }
 

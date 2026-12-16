@@ -65,7 +65,7 @@ namespace Greenshot.Base.Interfaces.Capture
                 Foreground = PorcelainPalette.Ink;
                 MutedForeground = PorcelainPalette.MutedInk;
                 Accent = PorcelainPalette.Accent;
-                AccentForeground = Brushes.White;
+                AccentForeground = PorcelainPalette.Surface;
                 KeyCapBackground = PorcelainPalette.Wash;
                 KeyCapBorder = PorcelainPalette.Divider;
             }

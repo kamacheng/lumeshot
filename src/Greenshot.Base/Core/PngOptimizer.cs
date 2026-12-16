@@ -24,9 +24,10 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO;
-using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using Dapplo.Ini;
 using Dapplo.Windows.Common.Structs;
+using Dapplo.Windows.Imaging;
 using Greenshot.Base.Core.FileFormat;
 using Greenshot.Base.Interfaces.Plugin;
 using SixLabors.ImageSharp;
@@ -42,13 +43,13 @@ using Rectangle = SixLabors.ImageSharp.Rectangle;
 namespace Greenshot.Base.Core;
 
 /// <summary>
-/// Writes a PNG as small as possible without changing a single pixel, like optipng does:
-/// the smallest color type which still holds every pixel (a palette for up to 256 colors, no alpha channel when nothing is transparent), the configured zlib level (default 9),
-/// and the filter strategy which wins on screenshots (none) or on photos (adaptive), chosen on bands of the image.
+/// Writes lossless PNGs, keeping exact palettes and dropping alpha only when all pixels are opaque.
+/// Regular exports optimize for file size. Quick saves skip trial encodes and favor the native Windows encoder.
 /// </summary>
 public static class PngOptimizer
 {
     private const int MaxPaletteColors = 256;
+    private const byte WicPngFilterPaeth = 5; // WICPngFilterPaeth in wincodec.h
 
     // Bands of rows compressed to choose the filter
     private const int ProbeBands = 8;
@@ -63,25 +64,28 @@ public static class PngOptimizer
     /// <param name="metadata">The details to write into the file, null for only the program name</param>
     public static void Save(Bitmap bitmap, Stream destination, SurfaceOutputSettings outputSettings, ExportImageMetadata metadata = null)
     {
-        var options = new Options(
-            (PngCompressionLevel)Math.Max(1, Math.Min(9, outputSettings.PngCompressionLevel)),
-            !outputSettings.DisableReduceColors && (IniConfigRegistry.GetSection<ICoreConfiguration>()?.OutputFilePngPalette ?? true));
+        var options = new Options(outputSettings, metadata);
         // 32bpp ARGB and 24bpp RGB without row padding are read in place, everything else is converted to a copy first
         ImageSharpHelper.UsePixels(bitmap, image => Save(image, bitmap, destination, options, metadata));
     }
 
     private readonly struct Options
     {
-        public Options(PngCompressionLevel compressionLevel, bool usePalette)
+        public Options(SurfaceOutputSettings settings, ExportImageMetadata metadata)
         {
-            CompressionLevel = compressionLevel;
-            UsePalette = usePalette;
+            PreferSpeed = settings.PreferFastPng;
+            // Windows' PNG encoder cannot write all the EXIF and XMP fields we support.
+            UseWic = PreferSpeed && metadata is not { HasDetails: true };
+            Software = metadata?.Software ?? "Greenshot " + EnvironmentInfo.GetGreenshotVersion(true);
+            CompressionLevel = PreferSpeed ? PngCompressionLevel.Level1 : (PngCompressionLevel)Math.Max(1, Math.Min(9, settings.PngCompressionLevel));
+            UsePalette = !settings.DisableReduceColors && (IniConfigRegistry.GetSection<ICoreConfiguration>()?.OutputFilePngPalette ?? true);
         }
 
-        // The PNG compression levels of ImageSharp are the zlib levels
         public PngCompressionLevel CompressionLevel { get; }
-
         public bool UsePalette { get; }
+        public bool PreferSpeed { get; }
+        public bool UseWic { get; }
+        public string Software { get; }
     }
 
     private static void Save(Image image, Bitmap bitmap, Stream destination, Options options, ExportImageMetadata metadata)
@@ -89,7 +93,7 @@ public static class PngOptimizer
         image.Metadata.ResolutionUnits = PixelResolutionUnit.PixelsPerInch;
         image.Metadata.HorizontalResolution = bitmap.HorizontalResolution;
         image.Metadata.VerticalResolution = bitmap.VerticalResolution;
-        image.Metadata.GetPngMetadata().TextData.Add(new PngTextData("Software", metadata?.Software ?? "Greenshot " + EnvironmentInfo.GetGreenshotVersion(true), string.Empty, string.Empty));
+        image.Metadata.GetPngMetadata().TextData.Add(new PngTextData("Software", options.Software, string.Empty, string.Empty));
         // More than the program name goes into eXIf and XMP chunks: Windows shows the XMP, other programs the EXIF, nobody the other text chunks
         if (metadata is { HasDetails: true })
         {
@@ -108,13 +112,11 @@ public static class PngOptimizer
         }
     }
 
-    private static void Save<TPixel>(Image<TPixel> image, Stream destination, Options options) where TPixel : unmanaged, IPixel<TPixel>
+    // A photograph usually exceeds 256 colors in the first few rows. Stop looking up colors then
+    // and leave the remainder to the much simpler opacity check.
+    private static Dictionary<TPixel, byte> FindExactPalette<TPixel>(Image<TPixel> image) where TPixel : unmanaged, IPixel<TPixel>
     {
-        // Bgr24 has no alpha, for Bgra32 the JIT removes the type checks
-        bool checkAlpha = typeof(TPixel) == typeof(Bgra32);
-        var palette = new Dictionary<TPixel, byte>(MaxPaletteColors + 1);
-        // Without a palette there's no need to count the colors
-        bool tooManyColors = !options.UsePalette, hasAlpha = false;
+        var palette = new Dictionary<TPixel, byte>(MaxPaletteColors);
         image.ProcessPixelRows(accessor =>
         {
             TPixel previous = default;
@@ -124,13 +126,9 @@ public static class PngOptimizer
                 var row = accessor.GetRowSpan(y);
                 for (int x = 0; x < row.Length; x++)
                 {
-                    ref TPixel pixel = ref row[x];
-                    if (checkAlpha && !hasAlpha && Unsafe.As<TPixel, Bgra32>(ref pixel).A != byte.MaxValue)
-                    {
-                        hasAlpha = true;
-                    }
+                    TPixel pixel = row[x];
                     // Screenshots have long runs of one color, only a new color needs the dictionary
-                    if (tooManyColors || (hasPrevious && pixel.Equals(previous)))
+                    if (hasPrevious && pixel.Equals(previous))
                     {
                         continue;
                     }
@@ -142,20 +140,37 @@ public static class PngOptimizer
                     }
                     if (palette.Count == MaxPaletteColors)
                     {
-                        tooManyColors = true;
-                        continue;
+                        palette = null;
+                        return;
                     }
                     palette.Add(pixel, (byte)palette.Count);
                 }
-                // Nothing left to find out: no palette, and alpha is found or impossible
-                if (tooManyColors && (hasAlpha || !checkAlpha))
+            }
+        });
+        return palette;
+    }
+
+    private static bool HasTransparency(Image<Bgra32> image)
+    {
+        bool hasAlpha = false;
+        image.ProcessPixelRows(accessor =>
+        {
+            for (int y = 0; y < accessor.Height; y++)
+            {
+                foreach (var pixel in accessor.GetRowSpan(y))
                 {
+                    if (pixel.A == byte.MaxValue) continue;
+                    hasAlpha = true;
                     return;
                 }
             }
         });
+        return hasAlpha;
+    }
 
-        if (!tooManyColors)
+    private static void Save<TPixel>(Image<TPixel> image, Stream destination, Options options) where TPixel : unmanaged, IPixel<TPixel>
+    {
+        if (options.UsePalette && FindExactPalette(image) is { } palette)
         {
             var paletteEncoder = new PngEncoder
             {
@@ -176,14 +191,56 @@ public static class PngOptimizer
             return;
         }
 
+        bool hasAlpha = image is Image<Bgra32> bgra && HasTransparency(bgra);
+        if (options.UseWic && TrySaveWithWic(image, destination, hasAlpha, options.Software))
+        {
+            return;
+        }
+
         var colorType = hasAlpha ? PngColorType.RgbWithAlpha : PngColorType.Rgb;
         image.SaveAsPng(destination, new PngEncoder
         {
             CompressionLevel = options.CompressionLevel,
             BitDepth = PngBitDepth.Bit8,
             ColorType = colorType,
-            FilterMethod = ChooseFilter(image, colorType)
+            // Adjacent screen rows often match. Avoid 16 trial encodes on the quick-save path.
+            FilterMethod = options.PreferSpeed ? PngFilterMethod.Up : ChooseFilter(image, colorType)
         });
+    }
+
+    // Quick save supplies an empty, rewindable buffer. Encode straight into it so a large PNG
+    // never needs a second buffer just to support fallback. Other streams stay with ImageSharp.
+    private static unsafe bool TrySaveWithWic<TPixel>(Image<TPixel> image, Stream destination, bool hasAlpha, string software)
+        where TPixel : unmanaged, IPixel<TPixel>
+    {
+        if (destination is not MemoryStream { Position: 0, Length: 0 } || !image.DangerousTryGetSinglePixelMemory(out var pixels))
+        {
+            return false;
+        }
+
+        var format = typeof(TPixel) == typeof(Bgr24) ? WicPixelFormats.Format24bppBgr
+            : hasAlpha ? WicPixelFormats.Format32bppBgra : WicPixelFormats.Format32bppBgr;
+        var options = new WicEncodeOptions
+        {
+            ContainerFormat = WicContainerFormats.Png,
+            DpiX = image.Metadata.HorizontalResolution,
+            DpiY = image.Metadata.VerticalResolution,
+            Metadata = writer => writer.Set(WicMetadataPaths.Software(WicContainerFormats.Png), WicMetadataValue.AnsiString(software))
+        };
+        // A single predictor avoids the per-row filter search on detailed desktop images.
+        options.EncoderOptions["FilterOption"] = WicPngFilterPaeth;
+        try
+        {
+            using var handle = pixels.Pin();
+            WicImage.Encode(destination, options, (IntPtr)handle.Pointer, image.Width, image.Height, checked(image.Width * sizeof(TPixel)), format);
+            return true;
+        }
+        catch (COMException)
+        {
+            destination.SetLength(0);
+            destination.Position = 0;
+            return false;
+        }
     }
 
     /// <summary>

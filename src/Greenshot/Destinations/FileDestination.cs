@@ -158,7 +158,6 @@ namespace Greenshot.Destinations
                 Log.Info("The file may exist and nobody can be asked, a number is added to the name when it does.");
                 ifExists = FileExistsAction.AddNumber;
             }
-            bool overwrite = ifExists == FileExistsAction.Overwrite;
 
             if (HdrOutput.IsHdrFormat(_options?.HdrFormat))
             {
@@ -187,27 +186,11 @@ namespace Greenshot.Destinations
             }
 
             bool copyPath = _options?.CopyPathToClipboard ?? CoreConfig.OutputFileCopyPathToClipboard;
-            string basePath = fullPath;
-            if (ifExists == FileExistsAction.AddNumber)
-            {
-                fullPath = NumberedFileNames.FirstFree(basePath);
-            }
             try
             {
                 // A file on this computer gets every detail of ExportMetadata, also the private ones
                 outputSettings.IncludePrivateMetadata = true;
-                for (int attempt = 0; ; attempt++)
-                {
-                    try
-                    {
-                        fullPath = await ExportFiles.SaveAsync(request.Source, fullPath, overwrite, outputSettings, cancellationToken).ConfigureAwait(false);
-                        break;
-                    }
-                    catch (FileAlreadyExistsException) when (ifExists == FileExistsAction.AddNumber && attempt < 16)
-                    {
-                        fullPath = NumberedFileNames.FirstFree(basePath);
-                    }
-                }
+                fullPath = await ExportFiles.SaveAsync(request.Source, fullPath, ifExists, outputSettings, cancellationToken).ConfigureAwait(false);
                 generated?.Commit();
             }
             catch (FileAlreadyExistsException ex)

@@ -3,6 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:anno="clr-namespace:Greenshot.Annotation"
         xmlns:ocr="clr-namespace:Greenshot.Ocr"
+        xmlns:styles="clr-namespace:Greenshot.Styles"
         Title="LumeShot Pin"
         WindowStyle="None"
         AllowsTransparency="True"
@@ -55,11 +56,14 @@
 
             <!-- Use line style as well as colour to distinguish click-through. -->
             <Rectangle x:Name="ClickThroughRim"
-                       Stroke="#E6E93618"
+                       Stroke="#E6FF5031"
                        StrokeThickness="1"
                        StrokeDashArray="4,3"
                        Visibility="Collapsed"
                        IsHitTestVisible="False" />
+
+            <!-- Inside the visible rim but outside the zoomed image and annotation stage. -->
+            <styles:ViewfinderCorner x:Name="PinMark" IsHitTestVisible="False" RenderOptions.EdgeMode="Aliased"/>
 
             <!-- Zoom, opacity and rotation feedback -->
             <Border x:Name="MicroHud"
@@ -67,8 +71,8 @@
                     VerticalAlignment="Top"
                     Margin="8,8,0,0"
                     Padding="7,3"
-                    Background="#FCFBF7"
-                    BorderBrush="#34141411"
+                    Background="#1A1B1D"
+                    BorderBrush="#454648"
                     BorderThickness="1"
                     Opacity="0"
                     IsHitTestVisible="False">
@@ -78,7 +82,7 @@
                            FontSize="12"
                            FontWeight="SemiBold"
                            Typography.NumeralAlignment="Tabular"
-                           Foreground="#141411" />
+                           Foreground="#F7F6F1" />
             </Border>
         </Grid>
         </Grid>

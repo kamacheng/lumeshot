@@ -74,6 +74,7 @@ namespace Greenshot.Annotation
             set
             {
                 BtnPin.Visibility = value ? Visibility.Visible : Visibility.Collapsed;
+                CopyGlyph.Visibility = value ? Visibility.Visible : Visibility.Collapsed;
                 BtnPinCopy.Visibility = value ? Visibility.Collapsed : Visibility.Visible;
                 if (!value)
                 {
@@ -200,6 +201,7 @@ namespace Greenshot.Annotation
             var inspected = activeTool == AnnotationToolKind.Select ? selectedItem : null;
             var effectiveKind = inspected?.Kind ?? activeTool;
             var kindChanged = effectiveKind != _lastEffectiveKind;
+            _toolButtons.TryGetValue(_lastEffectiveKind, out var previous);
             if (kindChanged || !ReferenceEquals(inspected, _inspectedItem))
             {
                 _optionsRequested = inspected != null;
@@ -212,7 +214,14 @@ namespace Greenshot.Annotation
                 string state = kv.Key == effectiveKind ? "Active" : null;
                 if (Equals(kv.Value.Tag, state)) continue;
                 kv.Value.Tag = state;
-                if (state != null) PorcelainMotion.Reveal(kv.Value, 80, 0.7);
+                if (state == null) continue;
+                PorcelainMotion.Reveal(kv.Value, 80, .72);
+                if (previous != null && previous.IsLoaded && kv.Value.IsLoaded &&
+                    kv.Value.Template?.FindName("Marker", kv.Value) is FrameworkElement marker)
+                {
+                    var offset = previous.TranslatePoint(new Point(), kv.Value);
+                    PorcelainMotion.Slide(marker, offset.X, 0, 135);
+                }
             }
 
             BtnUndo.IsEnabled = _canvas?.CanUndo == true || _canvas?.IsEditingText == true;

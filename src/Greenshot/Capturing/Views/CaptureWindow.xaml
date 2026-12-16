@@ -31,10 +31,26 @@
         <!-- The look of the selection, in high contrast the system colors replace them (see UseHighContrastColors) -->
         <SolidColorBrush x:Key="SelectionFillBrush" Color="Transparent" />
         <SolidColorBrush x:Key="SelectionBorderBrush" Color="#FFFFFF" />
-        <SolidColorBrush x:Key="RulerBackgroundBrush" Color="#FCFBF7" />
-        <SolidColorBrush x:Key="RulerBrush" Color="#171715" />
-        <SolidColorBrush x:Key="SizeTextBrush" Color="#141411" />
+        <SolidColorBrush x:Key="RulerBackgroundBrush" Color="#1A1B1D" />
+        <SolidColorBrush x:Key="RulerBrush" Color="#FF5031" />
+        <SolidColorBrush x:Key="SizeTextBrush" Color="#F7F6F1" />
         <SolidColorBrush x:Key="CrosshairBrush" Color="#FFFFFF" />
+        <!-- The root is in physical pixels. Keep one light pixel and its dark edge at every DPI. -->
+        <Style x:Key="GuideStroke" TargetType="Border">
+            <Setter Property="BorderBrush" Value="{DynamicResource CrosshairBrush}"/>
+            <Setter Property="Background" Value="#42141411"/>
+            <Setter Property="RenderOptions.EdgeMode" Value="Aliased"/>
+        </Style>
+        <Style x:Key="VerticalGuide" TargetType="Border" BasedOn="{StaticResource GuideStroke}">
+            <Setter Property="Width" Value="2"/>
+            <Setter Property="Height" Value="{Binding Height, ElementName=Root}"/>
+            <Setter Property="BorderThickness" Value="1,0,0,0"/>
+        </Style>
+        <Style x:Key="HorizontalGuide" TargetType="Border" BasedOn="{StaticResource GuideStroke}">
+            <Setter Property="Width" Value="{Binding Width, ElementName=Root}"/>
+            <Setter Property="Height" Value="2"/>
+            <Setter Property="BorderThickness" Value="0,1,0,0"/>
+        </Style>
         <SolidColorBrush x:Key="DebugTextBrush" Color="DarkOrange" />
         <SolidColorBrush x:Key="HotspotBrush" Color="#BC2A12" />
         <SolidColorBrush x:Key="HotspotHoverBrush" Color="#28E93618" />
@@ -115,7 +131,7 @@
         <capture:DrawingLayer x:Name="NumberedHotspotLayer" IsHitTestVisible="False" />
 
         <!-- Share the animated hole with the border so a moving selection keeps the original pixel colours. -->
-        <Path x:Name="SelectionShade" IsHitTestVisible="False" Fill="#55131A21" RenderOptions.EdgeMode="Aliased"
+        <Path x:Name="SelectionShade" IsHitTestVisible="False" Fill="#59111418" RenderOptions.EdgeMode="Aliased"
               Visibility="{Binding Visibility, ElementName=SelectionPath}">
             <Path.Data>
                 <GeometryGroup FillRule="EvenOdd">
@@ -135,19 +151,37 @@
         <!-- Live size readout -->
         <capture:DrawingLayer x:Name="LabelLayer" IsHitTestVisible="False" />
 
-        <!-- The crosshair through the cursor, moved by its transform -->
-        <capture:DrawingLayer x:Name="VerticalLine" RenderOptions.EdgeMode="Aliased">
-            <capture:DrawingLayer.RenderTransform>
-                <TranslateTransform x:Name="VerticalLinePosition" />
-            </capture:DrawingLayer.RenderTransform>
-        </capture:DrawingLayer>
-        <capture:DrawingLayer x:Name="HorizontalLine" RenderOptions.EdgeMode="Aliased">
-            <capture:DrawingLayer.RenderTransform>
-                <TranslateTransform x:Name="HorizontalLinePosition" />
-            </capture:DrawingLayer.RenderTransform>
-        </capture:DrawingLayer>
-        <Border x:Name="ColorHint" Background="#FCFBF7" Padding="10,6" Visibility="Collapsed" IsHitTestVisible="False">
-            <TextBlock FontSize="13" Foreground="#141411" FontFamily="Segoe UI, Microsoft YaHei UI" Text="Shift　切换色值　　C　复制颜色"/>
+        <!-- Keep each axis on a separate layer so a move only invalidates two narrow strips.
+             The long arms are clipped by Root. The centre is left open for colour sampling. -->
+        <Canvas x:Name="VerticalLine" Width="1" Height="1" IsHitTestVisible="False"
+                Visibility="Collapsed" RenderTransform="{Binding ElementName=AimPosition}">
+            <Border Canvas.Bottom="5" Style="{StaticResource VerticalGuide}"/>
+            <Border Canvas.Top="5" Style="{StaticResource VerticalGuide}"/>
+        </Canvas>
+        <Canvas x:Name="HorizontalLine" Width="1" Height="1" IsHitTestVisible="False"
+                Visibility="Collapsed" RenderTransform="{Binding ElementName=AimPosition}">
+            <Border Canvas.Right="5" Style="{StaticResource HorizontalGuide}"/>
+            <Border Canvas.Left="5" Style="{StaticResource HorizontalGuide}"/>
+        </Canvas>
+        <Canvas x:Name="Aim" Canvas.Left="-10" Canvas.Top="-10" Width="21" Height="21" IsHitTestVisible="False" Visibility="Collapsed"
+                RenderTransformOrigin=".5,.5" RenderOptions.EdgeMode="Aliased">
+            <Canvas.RenderTransform>
+                <TransformGroup>
+                    <ScaleTransform x:Name="AimScale"/>
+                    <TranslateTransform x:Name="AimPosition"/>
+                </TransformGroup>
+            </Canvas.RenderTransform>
+            <Path Data="M.5,10.5 H8 M13,10.5 H20.5 M10.5,.5 V8 M10.5,13 V20.5" Stroke="#88111214" StrokeThickness="3"/>
+            <Path Data="M.5,10.5 H8 M13,10.5 H20.5 M10.5,.5 V8 M10.5,13 V20.5" Stroke="{DynamicResource CrosshairBrush}"/>
+            <Path Data="M7,10.5 H9 M12,10.5 H14 M10.5,7 V9 M10.5,12 V14" Stroke="#FF5031"/>
+        </Canvas>
+        <Border x:Name="ColorHint" Background="#1A1B1D" Height="36" Padding="14,0" Visibility="Collapsed" IsHitTestVisible="False">
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" TextElement.FontSize="13"
+                        TextElement.FontFamily="Microsoft YaHei UI, Segoe UI" TextElement.Foreground="#C5C5C1">
+                <TextBlock Foreground="#F7F6F1" Text="拖动框选"/>
+                <TextBlock x:Name="PickerKeys" Margin="16,0,0,0" Text="Shift 换色值　C 复制颜色"/>
+                <TextBlock Margin="16,0,0,0" Text="Esc 取消"/>
+            </StackPanel>
         </Border>
 
         <!-- Panels of tools and overlays, each moved by its transform -->
@@ -179,9 +213,10 @@
                 <Canvas x:Name="ZoomerSelectionLayer">
                     <Rectangle x:Name="ZoomerSelection" RenderOptions.EdgeMode="Aliased" Fill="{DynamicResource SelectionFillBrush}" Stroke="{DynamicResource SelectionBorderBrush}" StrokeThickness="2" Visibility="Collapsed" />
                 </Canvas>
-                <Path x:Name="ZoomerGrid" RenderOptions.EdgeMode="Aliased" Stroke="#73FFFFFF" StrokeThickness="1"/>
-                <Path x:Name="ZoomerCrosshair" RenderOptions.EdgeMode="Aliased" Stroke="#EF351C" StrokeThickness="2"/>
-                <Rectangle x:Name="ZoomerRing" Stroke="White" StrokeThickness="2" RenderOptions.EdgeMode="Unspecified" />
+                <Path x:Name="ZoomerGrid" RenderOptions.EdgeMode="Aliased" Stroke="#23FFFFFF" StrokeThickness="1"/>
+                <Path RenderOptions.EdgeMode="Aliased" Data="{Binding Data, ElementName=ZoomerCrosshair}" Stroke="#D0121315" StrokeThickness="3"/>
+                <Path x:Name="ZoomerCrosshair" RenderOptions.EdgeMode="Aliased" Stroke="#FFFFFF" StrokeThickness="1"/>
+                <Rectangle x:Name="ZoomerRing" Stroke="#1A1B1D" StrokeThickness="4" RenderOptions.EdgeMode="Unspecified" />
             </Canvas>
             <!-- Or, chosen with P, the preview of the selection in its place (SelectionPreviewOverlay.DrawInZoomer) -->
             <capture:DrawingLayer x:Name="ZoomerPreview" Visibility="Collapsed" />
@@ -194,11 +229,11 @@
                   RenderOptions.BitmapScalingMode="HighQuality"
                   TextOptions.TextFormattingMode="Display"
                   TextOptions.TextRenderingMode="Grayscale">
-                <Border Background="#FCFBF7" Height="30">
+                <Border Background="#1A1B1D" Height="30">
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
-                        <Border x:Name="ColorSwatchBorder" Width="13" Height="13" BorderBrush="#29141411"
+                        <Border x:Name="ColorSwatchBorder" Width="13" Height="13" BorderBrush="#70FFFFFF"
                                 BorderThickness="1" Margin="0,0,7,0"/>
-                        <TextBlock x:Name="ColorValueText" Text="#000000" Foreground="#141411"
+                        <TextBlock x:Name="ColorValueText" Text="#000000" Foreground="#F7F6F1"
                                    FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="12.5"
                                    FontWeight="SemiBold" Typography.NumeralAlignment="Tabular" VerticalAlignment="Center"/>
                     </StackPanel>
@@ -208,7 +243,7 @@
 
         <!-- LumeShot M3 In-Place Selection Editing & Annotation Layers -->
         <Path x:Name="DimmingPath" RenderOptions.EdgeMode="Aliased"
-              Fill="#55131A21"
+              Fill="#59111418"
               Visibility="Collapsed"
               IsHitTestVisible="False" />
 
@@ -231,9 +266,12 @@
                     <DropShadowEffect Color="#171915" BlurRadius="7" ShadowDepth="2" Opacity="0.28" Direction="270"/>
                 </Border.Effect>
             </Border>
-            <Border Background="#FCFBF7" MinWidth="82" Height="24" Padding="10,0">
-                <TextBlock x:Name="EditSizeText" Text="0 × 0" Foreground="#141411" HorizontalAlignment="Center" VerticalAlignment="Center"
+            <Border Background="#1A1B1D" MinWidth="86" Height="25" Padding="9,0,10,0">
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                    <Border Background="#FF5031" Width="2" Height="11" Margin="0,0,8,0"/>
+                    <TextBlock x:Name="EditSizeText" Text="0 × 0" Foreground="#F7F6F1" HorizontalAlignment="Center" VerticalAlignment="Center"
                            FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="12.5" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"/>
+                </StackPanel>
             </Border>
         </Grid>
 

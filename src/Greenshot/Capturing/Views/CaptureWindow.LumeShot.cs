@@ -24,7 +24,7 @@ using Greenshot.Base.Threading;
 using Greenshot.Capturing.Tools;
 using Greenshot.Pin;
 using Greenshot.Shell;
-using Brush = System.Windows.Media.Brush;
+using Greenshot.Styles;
 using Brushes = System.Windows.Media.Brushes;
 using CaptureMode = Greenshot.Base.Interfaces.CaptureMode;
 using Color = System.Windows.Media.Color;
@@ -204,6 +204,7 @@ namespace Greenshot.Capturing.Views
             scaleTransform.Freeze();
 
             ColorPickerBadge.LayoutTransform = ColorHint.LayoutTransform = scaleTransform;
+            AimScale.ScaleX = AimScale.ScaleY = s;
             EditSizePill.LayoutTransform = scaleTransform;
             ToolbarHost.LayoutTransform = scaleTransform;
             OcrToolbarHost.LayoutTransform = scaleTransform;
@@ -338,19 +339,26 @@ namespace Greenshot.Capturing.Views
 
         private void UpdateColorHint(NativeRect screen)
         {
-            var inset = Math.Round(20 * _dpiScale);
-            var top = screen.Bottom - Math.Round(52 * _dpiScale);
-            var left = screen.Left + inset;
-            // Let the user pick pixels all the way to the bottom left without sampling the hint.
-            if (_isEditingSelection || _activeTool is TextCaptureTool ||
-                _cursorPos.X < left + 240 * _dpiScale && _cursorPos.Y > top - inset)
+            double inset = Math.Round(20 * _dpiScale);
+            double top = screen.Bottom - Math.Round(56 * _dpiScale);
+            bool narrow = screen.Width < 344 * _dpiScale;
+            double width = Math.Round((narrow ? 144 : 316) * _dpiScale);
+            double left = Math.Round(screen.Left + (screen.Width - width) / 2);
+            // Keep the guide away from the pointer, even on monitors with negative coordinates.
+            if (_isEditingSelection || _activeTool is TextCaptureTool || IsSelectionVisible ||
+                (_cursorPos.X >= left - inset && _cursorPos.X <= left + width + inset && _cursorPos.Y >= top - inset))
             {
                 ColorHint.Visibility = Visibility.Collapsed;
                 return;
             }
+            PickerKeys.Visibility = narrow ? Visibility.Collapsed : Visibility.Visible;
             if (Canvas.GetLeft(ColorHint) != left) Canvas.SetLeft(ColorHint, left);
             if (Canvas.GetTop(ColorHint) != top) Canvas.SetTop(ColorHint, top);
-            ColorHint.Visibility = Visibility.Visible;
+            if (ColorHint.Visibility != Visibility.Visible)
+            {
+                ColorHint.Visibility = Visibility.Visible;
+                if (!_noAnimations) PorcelainMotion.Reveal(ColorHint, 115);
+            }
         }
 
         private void CopyCurrentColorAndClose()
@@ -495,6 +503,7 @@ namespace Greenshot.Capturing.Views
 
             UpdateEditSelectionVisuals(refreshObfuscateSource: true);
             ToolbarHost.PlayRevealAnimation();
+            if (!_noAnimations) PorcelainMotion.Reveal(EditSizePill, 125);
 
             if (!IsActive && !_live)
             {
@@ -646,6 +655,8 @@ namespace Greenshot.Capturing.Views
             {
                 dc.DrawRectangle(null, EditBorderOuterPen, new Rect(r.X - 1.5, r.Y - 1.5, r.Width + 3.0, r.Height + 3.0));
                 dc.DrawRectangle(null, EditBorderInnerPen, new Rect(r.X - 0.5, r.Y - 0.5, r.Width + 1.0, r.Height + 1.0));
+
+                ViewfinderCorner.DrawSelection(dc, selRect, _dpiScale);
 
                 foreach (var pt in AnnotationRenderer.GetEightHandles(selRect))
                 {

@@ -22,6 +22,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Drawing.Imaging;
 using System.Threading;
 using System.Threading.Tasks;
 using Greenshot.Base.Interfaces;
@@ -128,7 +129,17 @@ namespace Greenshot.Base.Core.Export
                 // Render the surface once, on the UI thread: this source owns the result
                 if (_exportImage == null)
                 {
-                    var exportImage = await _ui.InvokeAsync(() => _surface.GetImageForExport(), cancellationToken).ConfigureAwait(false);
+                    var exportImage = await _ui.InvokeAsync(() =>
+                    {
+                        // Redrawing a plain ARGB screen on the UI thread costs a full pass and rounds
+                        // translucent pixels. Still render normally for cursors, annotations and redactions.
+                        if (settings.PreferFastPng && _surface.Elements is { Count: 0 } &&
+                            _surface.Image is Bitmap { PixelFormat: PixelFormat.Format32bppArgb } bitmap)
+                        {
+                            return (Image)bitmap.Clone();
+                        }
+                        return _surface.GetImageForExport();
+                    }, cancellationToken).ConfigureAwait(false);
                     if (_disposed)
                     {
                         // Disposed while rendering
@@ -263,7 +274,7 @@ namespace Greenshot.Base.Core.Export
                 return null;
             }
 
-            return $"{settings.Format}|{settings.JPGQuality}|{settings.ReduceColors}|{settings.DisableReduceColors}|{settings.SaveBackgroundOnly}|{settings.PngCompressionLevel}|{settings.IncludePrivateMetadata}|{settings.EncodingCacheKey}";
+            return $"{settings.Format}|{settings.JPGQuality}|{settings.ReduceColors}|{settings.DisableReduceColors}|{settings.SaveBackgroundOnly}|{settings.PngCompressionLevel}|{settings.PreferFastPng}|{settings.IncludePrivateMetadata}|{settings.EncodingCacheKey}";
         }
 
         private void ThrowIfDisposed()

@@ -29,7 +29,8 @@ namespace Greenshot.Capturing.Views
         private void ShowRegionReview()
         {
             _beforeRegion = ToolbarHost.Visibility;
-            ToolbarHost.Visibility = EditChromeLayer.Visibility = EditSizePill.Visibility = Visibility.Hidden;
+            ToolbarHost.Visibility = Visibility.Hidden;
+            EditChromeLayer.Visibility = EditSizePill.Visibility = Visibility.Visible;
             AnnotationHost.IsHitTestVisible = false;
             Canvas.SetLeft(RegionWords, _editSelectionRect.X);
             Canvas.SetTop(RegionWords, _editSelectionRect.Y);

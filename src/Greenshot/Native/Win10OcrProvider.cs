@@ -131,18 +131,22 @@ namespace Greenshot.Plugin.Win10
                 return null;
             }
 
-            var ocrEngine = CreateOcrEngine(languageTag);
+            var ocrEngine = CreateOcrEngine(languageTag, out bool automatic);
             if (ocrEngine is null)
             {
                 return null;
             }
 
             bool withoutSpaces = IsWrittenWithoutSpaces(ocrEngine.RecognizerLanguage?.LanguageTag);
+            bool checkLatin = automatic && ocrEngine.RecognizerLanguage?.LanguageTag.StartsWith("zh", StringComparison.OrdinalIgnoreCase) == true
+                && (long)image.Width * image.Height <= WindowsOcrRefinement.MaxInputPixels;
+            OcrEngine latin = null;
             var ocrImages = new List<(NativeRect Area, OcrImage Image)>();
             try
             {
                 foreach (var area in OcrParts.Within(parts, image.Width, image.Height))
                 {
+                    cancellationToken.ThrowIfCancellationRequested();
                     ocrImages.Add((area, OcrImage.Create(image, area)));
                 }
 
@@ -152,6 +156,26 @@ namespace Greenshot.Plugin.Win10
                     cancellationToken.ThrowIfCancellationRequested();
                     var ocrResult = await ocrEngine.RecognizeAsync(ocrImage.Bitmap).AsTask(cancellationToken).ConfigureAwait(false);
                     var lines = CreateOcrLines(ocrResult, ocrImage, withoutSpaces);
+                    if (checkLatin && (lines.Count == 0 || lines.Any(l => l.Text.Any(c => c < 128 && char.IsLetterOrDigit(c)))))
+                    {
+                        try
+                        {
+                            latin ??= OcrEngine.TryCreateFromLanguage(new Windows.Globalization.Language("en-US"));
+                            if (latin == null) checkLatin = false;
+                            else
+                            {
+                                var second = await latin.RecognizeAsync(ocrImage.Bitmap).AsTask(cancellationToken).ConfigureAwait(false);
+                                lines = WindowsOcrRefinement.Refine(lines, CreateOcrLines(second, ocrImage, false), cancellationToken);
+                            }
+                        }
+                        catch (Exception ex) when (!(ex is OperationCanceledException))
+                        {
+                            // The optional installed English recognizer must never make primary recognition fail.
+                            checkLatin = false;
+                            Log.Debug("Secondary OCR pass unavailable", ex);
+                        }
+                    }
+                    cancellationToken.ThrowIfCancellationRequested();
                     foreach (var line in lines)
                     {
                         line.Offset(area.X, area.Y);
@@ -173,7 +197,7 @@ namespace Greenshot.Plugin.Win10
         /// <summary>
         /// The engine for the requested language, the configured language, or the languages of the user profile
         /// </summary>
-        private static OcrEngine CreateOcrEngine(string languageTag)
+        private static OcrEngine CreateOcrEngine(string languageTag, out bool automatic)
         {
             if (string.IsNullOrWhiteSpace(languageTag))
             {
@@ -181,7 +205,8 @@ namespace Greenshot.Plugin.Win10
                 languageTag = win10Config?.OcrLanguage;
             }
 
-            if (!string.IsNullOrWhiteSpace(languageTag))
+            automatic = string.IsNullOrWhiteSpace(languageTag);
+            if (!automatic)
             {
                 try
                 {
@@ -233,15 +258,26 @@ namespace Greenshot.Plugin.Win10
 
             foreach (var ocrLine in ocrResult.Lines)
             {
-                var words = ocrLine.Words
-                    .Select(ocrWord => new OcrWordInfo(ocrWord.Text, OcrBox.FromRect(ocrImage.ToImageRect(ocrWord.BoundingRect), angle, rotationCenter)))
-                    .ToList();
-                var text = withoutSpaces ? OcrLines.JoinWords(words.Select(word => word.Text)) : ocrLine.Text;
-                // Windows OCR has no score; the box of the line is the one around its words
-                var line = new DetectedOcrLine(default(OcrBox), text, words);
-                if (!line.Box.IsEmpty)
+                var words = ocrLine.Words.Select(ocrWord =>
                 {
-                    result.Add(line);
+                    var box = OcrBox.FromRect(ocrImage.ToImageRect(ocrWord.BoundingRect), angle, rotationCenter);
+                    // The angle belongs to the compacted image. After expanding a column gap,
+                    // projecting across that gap would shift a cell onto a different row.
+                    if (ocrImage.HasColumns && box.IsRotated && Math.Abs(angle) <= 3)
+                        box = new OcrBox(box.Center, box.Width, box.Height, 0);
+                    return new OcrWordInfo(ocrWord.Text, box);
+                });
+                // Restore the original coordinates and separate the cells again, even if Windows
+                // reported the entire compact row as one line. Selection is in original pixels.
+                foreach (var cell in words.GroupBy(word => ocrImage.ColumnOffset(word.Box.Center.X)))
+                {
+                    var tokens = cell.ToList();
+                    if (cell.Key != 0)
+                        foreach (var token in tokens) token.Offset(cell.Key, 0);
+                    var text = withoutSpaces || ocrImage.HasColumns
+                        ? OcrLines.JoinWords(tokens.Select(word => word.Text)) : ocrLine.Text;
+                    var line = new DetectedOcrLine(default(OcrBox), text, tokens);
+                    if (!line.Box.IsEmpty) result.Add(line);
                 }
             }
 
@@ -266,12 +302,27 @@ namespace Greenshot.Plugin.Win10
         /// </summary>
         private sealed class OcrImage
         {
-            private OcrImage(SoftwareBitmap bitmap, double scale, int paddingX, int paddingY)
+            private OcrImage(SoftwareBitmap bitmap, double scale, int paddingX, int paddingY, (int X, int Width)[] gutters)
             {
                 Bitmap = bitmap;
                 Scale = scale;
                 PaddingX = paddingX;
                 PaddingY = paddingY;
+                _gutters = gutters;
+            }
+
+            private readonly (int X, int Width)[] _gutters;
+            public bool HasColumns => _gutters.Length != 0;
+
+            public int ColumnOffset(double x)
+            {
+                int offset = 0;
+                foreach (var gutter in _gutters)
+                {
+                    if (x + offset < gutter.X) break;
+                    offset += gutter.Width;
+                }
+                return offset;
             }
 
             public SoftwareBitmap Bitmap { get; }
@@ -318,19 +369,29 @@ namespace Greenshot.Plugin.Win10
             {
                 // The engine doesn't take images larger than MaxImageDimension (e.g. several monitors side by side): scale those down
                 double maxDimension = OcrEngine.MaxImageDimension;
-                double scale = Math.Min(1d, Math.Min(maxDimension / image.Width, maxDimension / image.Height));
-                Bitmap ownBitmap = null;
+                double limit = maxDimension / Math.Max(image.Width, image.Height);
+                var gutters = Array.Empty<(int X, int Width)>();
+                double scale = Math.Min(1d, limit);
+                Bitmap ownBitmap = null, cleaned = null;
                 try
                 {
-                    Bitmap source;
-                    if (scale < 1d)
+                    if (limit >= 1 && image is Bitmap input)
                     {
-                        Log.InfoFormat("Image of {0}x{1} is larger than the OCR supports, scaling it to {2:P0}", image.Width, image.Height, scale);
+                        double suggested = WindowsOcrRefinement.SuggestedScale(input, out gutters, out cleaned);
+                        if (cleaned != null) image = cleaned;
+                        if (limit >= suggested) scale = suggested;
+                    }
+                    Bitmap source;
+                    if (scale != 1d)
+                    {
                         ownBitmap = new Bitmap(Math.Max(1, (int)(image.Width * scale)), Math.Max(1, (int)(image.Height * scale)), PixelFormat.Format32bppPArgb);
                         using var graphics = Graphics.FromImage(ownBitmap);
                         graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                        graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
-                        graphics.DrawImage(image, new Rectangle(0, 0, ownBitmap.Width, ownBitmap.Height));
+                        graphics.PixelOffsetMode = PixelOffsetMode.Half;
+                        using var edges = new ImageAttributes();
+                        edges.SetWrapMode(WrapMode.TileFlipXY);
+                        graphics.DrawImage(image, new Rectangle(0, 0, ownBitmap.Width, ownBitmap.Height),
+                            0, 0, image.Width, image.Height, GraphicsUnit.Pixel, edges);
                         source = ownBitmap;
                     }
                     else if (image is Bitmap bitmap)
@@ -343,13 +404,15 @@ namespace Greenshot.Plugin.Win10
                         source = ownBitmap = new Bitmap(image);
                     }
 
-                    int paddingX = Math.Max(0, (MinWidth - source.Width) / 2);
-                    int paddingY = Math.Max(0, (MinHeight - source.Height) / 2);
-                    var softwareBitmap = CopyToSoftwareBitmap(source, paddingX, paddingY);
-                    return new OcrImage(softwareBitmap, scale, paddingX, paddingY);
+                    int width = source.Width - gutters.Sum(g => g.Width) * (int)scale;
+                    int paddingX = Math.Max(0, (MinWidth - width + 1) / 2);
+                    int paddingY = Math.Max(0, (MinHeight - source.Height + 1) / 2);
+                    var softwareBitmap = CopyToSoftwareBitmap(source, paddingX, paddingY, width, gutters, (int)scale);
+                    return new OcrImage(softwareBitmap, scale, paddingX, paddingY, gutters);
                 }
                 finally
                 {
+                    cleaned?.Dispose();
                     ownBitmap?.Dispose();
                 }
             }
@@ -357,14 +420,14 @@ namespace Greenshot.Plugin.Win10
             /// <summary>
             /// Copy the pixels row by row into a new SoftwareBitmap, GDI+ converts them to premultiplied BGRA when needed
             /// </summary>
-            private static unsafe SoftwareBitmap CopyToSoftwareBitmap(Bitmap source, int paddingX, int paddingY)
+            private static unsafe SoftwareBitmap CopyToSoftwareBitmap(Bitmap source, int paddingX, int paddingY, int width,
+                (int X, int Width)[] gutters, int scale)
             {
-                int width = source.Width;
                 int height = source.Height;
                 var softwareBitmap = new SoftwareBitmap(BitmapPixelFormat.Bgra8, width + 2 * paddingX, height + 2 * paddingY, BitmapAlphaMode.Premultiplied);
                 try
                 {
-                    BitmapData sourceData = source.LockBits(new Rectangle(0, 0, width, height), ImageLockMode.ReadOnly, PixelFormat.Format32bppPArgb);
+                    BitmapData sourceData = source.LockBits(new Rectangle(0, 0, source.Width, height), ImageLockMode.ReadOnly, PixelFormat.Format32bppPArgb);
                     try
                     {
                         using var buffer = softwareBitmap.LockBuffer(BitmapBufferAccessMode.Write);
@@ -388,10 +451,21 @@ namespace Greenshot.Plugin.Win10
                             }
                         }
 
-                        long rowBytes = width * 4L;
                         for (int y = 0; y < height; y++)
                         {
-                            Buffer.MemoryCopy(sourcePixels + (long)y * sourceData.Stride, target + (long)(y + paddingY) * plane.Stride + paddingX * 4L, rowBytes, rowBytes);
+                            var src = sourcePixels + (long)y * sourceData.Stride;
+                            var dst = target + (long)(y + paddingY) * plane.Stride + paddingX * 4L;
+                            int read = 0, written = 0;
+                            foreach (var gap in gutters)
+                            {
+                                int end = gap.X * scale;
+                                int count = end - read;
+                                Buffer.MemoryCopy(src + read * 4L, dst + written * 4L, (width - written) * 4L, count * 4L);
+                                written += count;
+                                read = end + gap.Width * scale;
+                            }
+                            long tail = (width - written) * 4L;
+                            Buffer.MemoryCopy(src + read * 4L, dst + written * 4L, tail, tail);
                         }
                     }
                     finally

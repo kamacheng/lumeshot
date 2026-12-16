@@ -6,8 +6,8 @@ namespace Greenshot.Annotation
     /// <summary>One command strip and an optional property row, in monitor-local DIPs.</summary>
     internal readonly struct ToolbarLayout
     {
-        internal const double BarWidth = 508;
-        internal const double CompactWidth = 456;
+        internal const double BarWidth = 532;
+        internal const double CompactWidth = 468;
         internal const double OptionHeight = 40;
         private const double Edge = 10;
         private const double Gap = 12;
@@ -54,7 +54,7 @@ namespace Greenshot.Annotation
             });
             int index = Math.Max(0, (int)kind - 1);
             double center = x + width / (compact ? CompactWidth : BarWidth)
-                * (6 + (index + 0.5) * (compact ? 28 : 31));
+                * (6 + (index + 0.5) * (compact ? 27.2 : 31));
             double optionX = Fit(center - optionWidth / 2, monitor.Width, optionWidth);
             bool optionsAbove = up && bar.Top - Edge >= OptionHeight + Spacing
                 || bar.Bottom + Spacing + OptionHeight > bottom;

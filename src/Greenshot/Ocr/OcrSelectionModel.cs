@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text;
 using System.Windows;
 using System.Windows.Media;
 using Dapplo.Windows.Common.Structs;
@@ -32,11 +31,12 @@ namespace Greenshot.Ocr
 
         public IReadOnlyList<IOcrLineFeature> Lines => _lines;
 
-        public int LineCount => _lines.Count;
+        private IOcrLineFeature[][] _rows = Array.Empty<IOcrLineFeature[]>();
+        public int LineCount => _rows.Length;
 
         public bool HasSelection => _selectedWords.Count > 0;
 
-        public int SelectedLineCount => _selectedWords.Count;
+        public int SelectedLineCount => _rows.Count(row => row.Any(IsLineSelected));
 
         public bool IsAllSelected => _lines.Count > 0 && _lines.All(IsWholeLineSelected);
 
@@ -59,6 +59,7 @@ namespace Greenshot.Ocr
         {
             _lines.Clear();
             _selectedWords.Clear();
+            _rows = Array.Empty<IOcrLineFeature[]>();
             if (lines != null)
             {
                 foreach (var line in lines)
@@ -322,70 +323,17 @@ namespace Greenshot.Ocr
             return true;
         }
 
-        public string BuildSingleLineText(IOcrLineFeature line)
-        {
-            if (line == null) return string.Empty;
-            if (line.Words != null && line.Words.Count > 0)
-            {
-                return OcrLines.JoinWords(line.Words.Select(w => w.Text));
-            }
-            return line.Text ?? string.Empty;
-        }
+        public string BuildSingleLineText(IOcrLineFeature line) => OcrTextLayout.Format(new[] { line });
 
         public string BuildSelectedText(bool fallbackToAllIfEmpty = false)
         {
-            if (_selectedWords.Count == 0)
-            {
-                return fallbackToAllIfEmpty ? BuildAllText() : string.Empty;
-            }
-
-            var sb = new StringBuilder();
-            for (int i = 0; i < _lines.Count; i++)
-            {
-                var line = _lines[i];
-                if (!_selectedWords.TryGetValue(line, out var indices)) continue;
-
-                string lineText;
-                if (line.Words != null && line.Words.Count > 0)
-                {
-                    var chosen = new List<string>(indices.Count);
-                    for (int w = 0; w < line.Words.Count; w++)
-                    {
-                        if (indices.Contains(w))
-                        {
-                            chosen.Add(line.Words[w].Text);
-                        }
-                    }
-                    lineText = OcrLines.JoinWords(chosen);
-                }
-                else
-                {
-                    lineText = line.Text ?? string.Empty;
-                }
-
-                if (!string.IsNullOrEmpty(lineText))
-                {
-                    if (sb.Length > 0) sb.AppendLine();
-                    sb.Append(lineText);
-                }
-            }
-            return sb.ToString();
+            if (_selectedWords.Count == 0) return fallbackToAllIfEmpty ? BuildAllText() : string.Empty;
+            if (IsAllSelected) return BuildAllText();
+            return OcrTextLayout.Format(_lines, (line, i) =>
+                _selectedWords.TryGetValue(line, out var selected) && (i < 0 || selected.Contains(i)));
         }
 
-        public string BuildAllText()
-        {
-            var sb = new StringBuilder();
-            for (int i = 0; i < _lines.Count; i++)
-            {
-                string lineText = BuildSingleLineText(_lines[i]);
-                if (!string.IsNullOrEmpty(lineText))
-                {
-                    if (sb.Length > 0) sb.AppendLine();
-                    sb.Append(lineText);
-                }
-            }
-            return sb.ToString();
-        }
+        public string BuildAllText() => OcrTextLayout.Format(_lines);
 
         private void SelectWholeLineInternal(IOcrLineFeature line)
         {
@@ -399,16 +347,9 @@ namespace Greenshot.Ocr
 
         private void SortLinesReadingOrder()
         {
-            _lines.Sort((a, b) =>
-            {
-                double minH = Math.Max(8.0, Math.Min(a.Bounds.Height, b.Bounds.Height));
-                double dy = a.Box.Center.Y - b.Box.Center.Y;
-                if (Math.Abs(dy) > minH * 0.55)
-                {
-                    return dy < 0 ? -1 : 1;
-                }
-                return a.Box.Center.X.CompareTo(b.Box.Center.X);
-            });
+            _rows = OcrTextLayout.ReadingRows(_lines).ToArray();
+            _lines.Clear();
+            foreach (var row in _rows) _lines.AddRange(row);
         }
 
         private static NativeRect ToNativeRect(Rect r)
@@ -430,8 +371,8 @@ namespace Greenshot.Ocr
         private static readonly SolidColorBrush UiAutoOutlineBrush = Frozen(Color.FromArgb(0x66, 0x42, 0x3B, 0x34));
         private static readonly SolidColorBrush HoverFillBrush = Frozen(Color.FromArgb(0x29, 0xF8, 0x5C, 0x33));
         private static readonly SolidColorBrush HoverBorderBrush = Frozen(Color.FromArgb(0xD4, 0xDA, 0x31, 0x1A));
-        private static readonly SolidColorBrush SelectedFillBrush = Frozen(Color.FromArgb(0x44, 0xFF, 0x61, 0x40));
-        private static readonly SolidColorBrush SelectedBorderBrush = Frozen(Color.FromArgb(0xFF, 0xE9, 0x36, 0x18));
+        private static readonly SolidColorBrush SelectedFillBrush = Frozen(Color.FromArgb(0x27, 0xFF, 0x61, 0x40));
+        private static readonly SolidColorBrush SelectedBorderBrush = Frozen(Color.FromArgb(0xFF, 0xFF, 0x50, 0x31));
         private static readonly SolidColorBrush PreviewFillBrush = Frozen(Color.FromArgb(0x38, 0xFD, 0x58, 0x38));
         private static readonly SolidColorBrush MarqueeFillBrush = Frozen(Color.FromArgb(0x19, 0xE9, 0x36, 0x18));
         private static readonly SolidColorBrush MarqueeBorderBrush = Frozen(Color.FromArgb(0xED, 0xE9, 0x36, 0x18));

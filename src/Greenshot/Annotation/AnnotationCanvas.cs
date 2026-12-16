@@ -6,6 +6,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using Greenshot.Styles;
 
 namespace Greenshot.Annotation
 {
@@ -67,6 +68,30 @@ namespace Greenshot.Annotation
         private bool _editingNewText;
 
         public event Action StateChanged;
+
+        private AnnotationItem _appearing;
+        private Transform _entrance;
+
+        // Animate just the new label on the interactive surface. Its real bounds, the history
+        // and the renderer used for copying, OCR and saving are already final.
+        private void ShowLabel(AnnotationItem label)
+        {
+            if (!IsLoaded || !SystemParameters.ClientAreaAnimation) return;
+            _appearing = label;
+            if (label.Kind == AnnotationToolKind.StepNumber)
+            {
+                var scale = new ScaleTransform(1, 1, label.Start.X, label.Start.Y);
+                scale.BeginAnimation(ScaleTransform.ScaleXProperty, PorcelainMotion.Ease(.68, 1, 140));
+                scale.BeginAnimation(ScaleTransform.ScaleYProperty, PorcelainMotion.Ease(.68, 1, 140));
+                _entrance = scale;
+            }
+            else
+            {
+                var move = new TranslateTransform();
+                move.BeginAnimation(TranslateTransform.YProperty, PorcelainMotion.Ease(4 * DisplayScale, 0, 120));
+                _entrance = move;
+            }
+        }
 
         public AnnotationCanvas()
         {
@@ -339,6 +364,8 @@ namespace Greenshot.Annotation
 
         public void ClearAll()
         {
+            _appearing = null;
+            _entrance = null;
             CancelInlineText();
             _items.Clear();
             _selectedItem = null;
@@ -524,6 +551,7 @@ namespace Greenshot.Annotation
                         StepNumber = nextNum
                     };
                     _items.Add(badge);
+                    ShowLabel(badge);
                     _selectedItem = badge;
                     _dragMode = DragMode.Moving;
                     _dragStartPoint = pt;
@@ -779,6 +807,7 @@ namespace Greenshot.Annotation
             SetLeft(_inlineTextBox, x);
             SetTop(_inlineTextBox, y);
             _inlineTextBox.Visibility = Visibility.Visible;
+            PorcelainMotion.Reveal(_inlineTextBox, 90, .68);
 
             // Hide existing item while being edited so text doesn't double-render
             if (!isNew)
@@ -855,6 +884,7 @@ namespace Greenshot.Annotation
                 item.Start = new Point(GetLeft(_inlineTextBox), GetTop(_inlineTextBox));
                 item.MeasuredTextSize = AnnotationRenderer.MeasureTextSize(text, item.FontSize);
                 _items.Add(item);
+                ShowLabel(item);
                 _selectedItem = item;
             }
             else if (!wasNew)
@@ -914,7 +944,8 @@ namespace Greenshot.Annotation
             {
                 dc.DrawRectangle(Brushes.Transparent, null, new Rect(0, 0, ActualWidth, ActualHeight));
             }
-            _renderer.Render(dc, _sourceBitmap, _items, _draftItem, _selectedItem, showSelectionChrome: true, handleScale: DisplayScale);
+            _renderer.Render(dc, _sourceBitmap, _items, _draftItem, _selectedItem, showSelectionChrome: true, handleScale: DisplayScale,
+                appearing: _appearing, entrance: _entrance);
 
             // Subtle crisp brush-size indicator ring when hovering with Mosaic / Blur brush
             if (_activeTool == AnnotationToolKind.Obfuscate

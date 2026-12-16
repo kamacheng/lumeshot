@@ -352,7 +352,7 @@ namespace Greenshot.Base.Interfaces.Ocr
             foreach (var raw in words)
             {
                 if (string.IsNullOrEmpty(raw)) continue;
-                if (prev != null && NeedsSpaceBetween(prev, raw))
+                if (prev != null && OcrTextLayout.Space(prev, raw))
                 {
                     sb.Append(' ');
                 }
@@ -367,57 +367,10 @@ namespace Greenshot.Base.Interfaces.Ocr
         /// </summary>
         public static string JoinLines(IEnumerable<IOcrLineFeature> lines, NativeRect? filterBounds = null)
         {
-            if (lines == null) return string.Empty;
             var bounds = filterBounds ?? NativeRect.Empty;
-            var sb = new StringBuilder();
-
-            foreach (var line in lines)
-            {
-                if (line == null) continue;
-                if (!bounds.IsEmpty && !line.Box.IntersectsWith(bounds)) continue;
-
-                if (line.Words != null && line.Words.Count > 0)
-                {
-                    var selectedWords = bounds.IsEmpty
-                        ? line.Words.Select(w => w.Text)
-                        : line.Words.Where(w => w.Box.IntersectsWith(bounds)).Select(w => w.Text);
-                    string joined = JoinWords(selectedWords);
-                    if (joined.Length > 0)
-                    {
-                        sb.AppendLine(joined);
-                    }
-                }
-                else if (!string.IsNullOrWhiteSpace(line.Text))
-                {
-                    sb.AppendLine(line.Text);
-                }
-            }
-
-            return sb.ToString().TrimEnd('\r', '\n');
-        }
-
-        private static bool NeedsSpaceBetween(string prev, string next)
-        {
-            char last = prev[prev.Length - 1];
-            char first = next[0];
-            if (char.IsWhiteSpace(last) || char.IsWhiteSpace(first))
-            {
-                return false;
-            }
-            if (IsCjkOrFullwidth(last) || IsCjkOrFullwidth(first))
-            {
-                return false;
-            }
-            return true;
-        }
-
-        private static bool IsCjkOrFullwidth(char c)
-        {
-            return (c >= '\u2E80' && c <= '\u9FFF')
-                || (c >= '\uAC00' && c <= '\uD7AF')
-                || (c >= '\uF900' && c <= '\uFAFF')
-                || (c >= '\uFE30' && c <= '\uFE4F')
-                || (c >= '\uFF00' && c <= '\uFFEF');
+            if (bounds.IsEmpty) return OcrTextLayout.Format(lines);
+            return OcrTextLayout.Format(lines, (line, i) =>
+                (i < 0 ? line.Box : line.Words[i].Box).IntersectsWith(bounds));
         }
     }
 }

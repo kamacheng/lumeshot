@@ -26,7 +26,7 @@ internal static class SetupSmoke
     private static readonly string Work = AppDomain.CurrentDomain.BaseDirectory;
     private static readonly string Temp = Path.Combine(Work, Guid.NewGuid().ToString("N"));
     private static readonly Dictionary<string, Rect> Anchors = new Dictionary<string, Rect>();
-    private static readonly Size[] Sizes = { new Size(476, 324), new Size(476, 288), new Size(380, 238) };
+    private static readonly Size[] Sizes = { new Size(528, 336), new Size(476, 324), new Size(476, 288), new Size(380, 238) };
     private static readonly double[] Scales = { 1, 1.25, 1.5, 2 };
     private static string _gallery, _language;
     private static int _frames, _states;
@@ -50,6 +50,7 @@ internal static class SetupSmoke
     private static void CheckText(Grid view, string id, string name)
     {
         var item = (FrameworkElement)view.FindName(name);
+        Check(item != null, "missing " + name);
         for (FrameworkElement p = item; p != null; p = p.Parent as FrameworkElement)
             if (p.Visibility != Visibility.Visible) return;
         var label = item as TextBlock;
@@ -61,13 +62,13 @@ internal static class SetupSmoke
             Text = text, FontFamily = label != null ? label.FontFamily : control.FontFamily,
             FontWeight = label != null ? label.FontWeight : control.FontWeight,
             FontSize = label != null ? label.FontSize : control.FontSize,
-            TextWrapping = name == "Error" ? TextWrapping.Wrap : TextWrapping.NoWrap
+            TextWrapping = name == "Error" || name == "ProblemDetail" ? TextWrapping.Wrap : TextWrapping.NoWrap
         };
-        double available = name == "Heading" ? 227 : item.ActualWidth;
+        double available = item.ActualWidth;
         if (control is CheckBox) available -= 24;
-        if (name == "Primary") available -= 12;
-        if (name == "KeyA" || name == "KeyB") available -= 30;
-        probe.Measure(new Size(name == "Error" ? available : Double.PositiveInfinity, Double.PositiveInfinity));
+        if (name == "Primary") available -= 22;
+        if (name == "Secondary") available -= 16;
+        probe.Measure(new Size(probe.TextWrapping == TextWrapping.Wrap ? available : Double.PositiveInfinity, Double.PositiveInfinity));
         var pos = item.TranslatePoint(new Point(), view);
         Check(probe.DesiredSize.Width <= available + 1.5 && probe.DesiredSize.Height <= item.ActualHeight + 1.5 &&
             pos.X >= -1 && pos.Y >= -1 && pos.X + item.ActualWidth <= view.ActualWidth + 1 &&
@@ -91,7 +92,7 @@ internal static class SetupSmoke
             view.UpdateLayout();
             var factor = Part<ScaleTransform>(w, "ClientScale").ScaleX;
             Check(view.ActualHeight * factor <= size.Height + 1.5 && view.ActualWidth * factor <= size.Width + 1.5, id + " overflow");
-            foreach (var name in new[] { "Header", "CloseButton", "Mark", "Body", "HeaderA", "HeaderB", "Footer", "Primary", "Progress" })
+            foreach (var name in new[] { "Header", "CloseButton", "Mark", "Body", "Heading", "Footer", "Progress", "Options", "Problem", "Summary" })
             {
                 var item = Part<FrameworkElement>(w, name);
                 if (item.Visibility != Visibility.Visible || (name == "Primary" && Part<Grid>(w, "Footer").Visibility != Visibility.Visible)) continue;
@@ -103,9 +104,17 @@ internal static class SetupSmoke
                 Check(bounds.Width > 0 && bounds.Height > 0 && bounds.Bottom <= view.ActualHeight + 1 &&
                     bounds.Right <= view.ActualWidth + 1, id + " bounds " + name);
             }
-            foreach (var name in new[] { "Brand", "Heading", "HeadA", "HeadB", "LineA", "LineB", "DetailA", "DetailB",
+            foreach (var name in new[] { "Brand", "Heading", "HeadA", "HeadB", "HeadC", "LineA", "LineB", "LineC", "DetailB",
                 "Desktop", "Autostart", "RemovePrefs", "Primary", "Secondary", "Error", "Percentage", "Status", "Version",
-                "PathButton", "FolderLink", "KeyA", "KeyB" }) CheckText(view, id, name);
+                "Location", "PathButton", "OpenFolder", "ProblemTitle", "ProblemDetail", "ProgressHint", "RemoveLabel", "RemoveItems", "SavedLabel", "SavedValue" })
+                CheckText(view, id, name);
+            if (Part<Grid>(w, "Footer").Visibility == Visibility.Visible)
+            {
+                var primary = Part<Button>(w, "Primary");
+                double right = primary.TranslatePoint(new Point(primary.ActualWidth, 0), view).X;
+                Check(Math.Abs(right - (view.ActualWidth - 44)) < 1.5, id + " primary lost its right anchor");
+                Check(Part<StackPanel>(w, "Buttons").ActualWidth <= 234, id + " actions overlapped warning");
+            }
             var target = new RenderTargetBitmap((int)Math.Ceiling(size.Width * dpi), (int)Math.Ceiling(size.Height * dpi),
                 96 * dpi, 96 * dpi, PixelFormats.Pbgra32);
             target.Render(view);
@@ -141,6 +150,9 @@ internal static class SetupSmoke
             setup.SetOptions(true, false);
             setup.ShowFailure(new AppRunningException());
             Render(setup, key + "-exit");
+            Click(setup, "Secondary");
+            Check(Part<Grid>(setup, "Options").Visibility == Visibility.Visible && Part<CheckBox>(setup, "Autostart").IsChecked == false,
+                "return lost the selected options");
             setup.ShowFailure(new UnauthorizedAccessException());
             Render(setup, key + "-permission");
             setup.ShowFailure(new IOException("full", 112));
@@ -178,6 +190,10 @@ internal static class SetupSmoke
             Render(remove, key + "-repair");
             remove.ShowFailure(new AppRunningException());
             Render(remove, key + "-exit");
+            Click(remove, "Secondary");
+            Check(Part<CheckBox>(remove, "RemovePrefs").IsChecked == purge && !Part<Button>(remove, "Primary").IsDefault,
+                "return lost the purge choice");
+            Render(remove, key + "-back");
             remove.ShowWorking();
             Render(remove, key + "-busy");
             Check(Part<TextBlock>(remove, "DetailB").Foreground == resources["MutedInk"], "stale warning color");

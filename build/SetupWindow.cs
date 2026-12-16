@@ -22,7 +22,7 @@ namespace LumeShotSetup
 {
     internal sealed class SetupWindow : Window
     {
-        private enum Page { Options, Working, Finished, Damaged }
+        private enum Page { Options, Working, Finished, Failure, Damaged }
 
         private readonly bool _uninstall;
         private readonly bool _zh;
@@ -51,8 +51,8 @@ namespace LumeShotSetup
             _zh = chinese;
             _execute = execute;
             Title = _uninstall ? Label("卸载 LumeShot", "Uninstall LumeShot") : Label("安装 LumeShot", "Install LumeShot");
-            Width = 476;
-            Height = 324;
+            Width = 528;
+            Height = 336;
             WindowStyle = WindowStyle.None;
             ResizeMode = ResizeMode.NoResize;
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
@@ -88,11 +88,14 @@ namespace LumeShotSetup
             AutomationProperties.SetName(_editor, Label("安装目录", "Installation folder"));
             AutomationProperties.SetName(Element<ProgressBar>("Track"), Label("安装进度", "Installation progress"));
             _close.Click += delegate { Close(); };
-            _secondary.Click += delegate { Close(); };
+            _secondary.Click += delegate { if (_page == Page.Failure) ShowOptions(); else Close(); };
             _primary.Click += OnPrimaryClick;
             _pathButton.Click += delegate { EditPath(); };
             _editor.LostKeyboardFocus += delegate { EndEdit(true); };
-            _folderLink.Click += delegate { if (_page == Page.Finished) OpenTarget(false); else Browse(); };
+            _folderLink.Click += delegate { Browse(); };
+            _folderLink.ToolTip = Label("选择安装目录", "Browse for a folder");
+            AutomationProperties.SetName(_folderLink, (string)_folderLink.ToolTip);
+            Element<Button>("OpenFolder").Click += delegate { OpenTarget(false); };
             Element<Grid>("Header").MouseLeftButtonDown += delegate(object sender, MouseButtonEventArgs e)
             {
                 if (e.LeftButton == MouseButtonState.Pressed && !_close.IsMouseOver)
@@ -125,14 +128,13 @@ namespace LumeShotSetup
             Height = Math.Min(Height, work.Height / dpi.DpiScaleY);
         }
 
-        // Shrink only the masthead for a short work area. Below 476 x 288, scale the whole design.
+        // The embedded view has the same design size and margins as the settings window.
         internal void Fit(double width, double height)
         {
             if (width <= 0 || height <= 0) return;
             var scale = Element<ScaleTransform>("ClientScale");
-            double factor = Math.Min(1, Math.Min(width / 476, height / 288));
+            double factor = Math.Min(1, Math.Min(width / _view.Width, height / _view.Height));
             scale.ScaleX = scale.ScaleY = factor;
-            Element<Grid>("Header").Tag = height / factor < 313 ? "Compact" : null;
         }
 
         protected override void OnClosing(CancelEventArgs e)
@@ -158,29 +160,34 @@ namespace LumeShotSetup
             _close.IsEnabled = !busy;
             Show("Footer", !busy);
             Show("Progress", busy);
-            Show("Hotkeys", page == Page.Finished && !_uninstall && !Updating);
-            Show("Desktop", page == Page.Options && !_uninstall);
-            Show("Autostart", page == Page.Options && !_uninstall);
-            Show("RemovePrefs", page == Page.Options && _uninstall);
+            Show("Options", page == Page.Options);
+            Show("Summary", page == Page.Finished);
+            Show("Problem", page == Page.Failure || page == Page.Damaged);
+            Show("Directory", !_uninstall);
+            Show("Removal", _uninstall);
+            Show("Desktop", !_uninstall);
+            Show("Autostart", !_uninstall);
             Show("Indeterminate", busy && _uninstall);
             Show("Track", busy && !_uninstall);
-            Show("PathButton", false);
-            Show("FolderLink", false);
+            Show("OpenFolder", page == Page.Finished && !_uninstall);
             _primary.IsDefault = !_uninstall || page == Page.Finished;
-            _primary.Background = (Brush)_view.Resources[_uninstall && page == Page.Options ? "Danger" : "Ink"];
-            foreach (string name in new[] { "Percentage", "LineA", "LineB", "DetailA", "DetailB", "Error" })
+            _primary.Foreground = (Brush)_view.Resources[page == Page.Failure ? "Danger" : "Ink"];
+            _removePrefs.Foreground = (Brush)_view.Resources["MutedInk"];
+            Element<TextBlock>("DetailB").Foreground = (Brush)_view.Resources["MutedInk"];
+            foreach (string name in new[] { "Percentage", "Error", "DetailB", "HeadA", "HeadB", "HeadC", "LineA", "LineB", "LineC" })
                 Text(name, null);
+            Text("Version", VersionLabel());
             var bar = Element<TranslateTransform>("SlidingBar");
             bar.BeginAnimation(TranslateTransform.XProperty, null);
             if (busy && _uninstall && SystemParameters.ClientAreaAnimation)
-                bar.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(-256, 256, TimeSpan.FromMilliseconds(960))
+                bar.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(-285, 285, TimeSpan.FromMilliseconds(960))
                 {
                     RepeatBehavior = RepeatBehavior.Forever
                 });
             if (!changed || !IsLoaded || !SystemParameters.ClientAreaAnimation) return;
             Reveal(Element<Grid>("Body"));
             Element<TranslateTransform>("SunPosition").BeginAnimation(TranslateTransform.XProperty,
-                new DoubleAnimation(-7, 0, TimeSpan.FromMilliseconds(145))
+                new DoubleAnimation(-18, 0, TimeSpan.FromMilliseconds(145))
                 {
                     EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
                     FillBehavior = FillBehavior.Stop
@@ -200,18 +207,11 @@ namespace LumeShotSetup
             label.Visibility = String.IsNullOrEmpty(value) ? Visibility.Collapsed : Visibility.Visible;
         }
 
-        private void Headings(string title, string first, string second)
-        {
-            Text("Heading", title);
-            Text("HeadA", first);
-            Text("HeadB", second);
-        }
-
         private string VersionLabel()
         {
             if (Updating && _page != Page.Finished && _previousVersion != _version)
                 return "v" + _previousVersion + "   →   v" + _version;
-            return "v" + (_uninstall ? _previousVersion ?? _version : _version) + "   ·   Windows x64";
+            return "v" + (_uninstall ? _previousVersion ?? _version : _version);
         }
 
         private void Actions(string primary, string secondary = null)
@@ -219,12 +219,11 @@ namespace LumeShotSetup
             _primary.Content = primary;
             _secondary.Content = secondary;
             Show("Secondary", secondary != null);
-            Text("Version", VersionLabel());
         }
 
         private void Error(string message, Exception cause = null)
         {
-            Show("Version", false);
+            Show("DetailB", false);
             Text("Error", message, cause == null ? null : cause.Message);
         }
 
@@ -241,7 +240,7 @@ namespace LumeShotSetup
         {
             var font = new Typeface("Segoe UI, Microsoft YaHei UI");
             Func<string, bool> fits = s => new FormattedText(s, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
-                font, 14, Brushes.Black, 1.0).WidthIncludingTrailingWhitespace <= 190;
+                font, 14, Brushes.Black, 1.0).WidthIncludingTrailingWhitespace <= 289;
             if (path.Length < 100 && fits(path)) return path;
             string prefix = (path.Length >= 3 && path[1] == ':' ? path.Substring(0, 3) : "") + "…";
             string tail = "";
@@ -267,21 +266,22 @@ namespace LumeShotSetup
             string cancel = Label("取消", "Cancel");
             if (_uninstall)
             {
-                Headings(Label("卸载", "Uninstall"), Label("卸载内容", "To remove"), Label("个人数据", "Personal data"));
-                Text("LineA", Label("程序、快捷方式和启动项", "App, shortcuts and startup"));
-                Text("DetailA", _displayPath, _directory);
+                Text("Heading", Label("卸载", "Uninstall"));
+                Text("RemoveLabel", Label("移除内容", "Remove"));
+                Text("RemoveItems", Label("程序、快捷方式和启动项", "App, shortcuts and startup"), _directory);
+                Text("SavedLabel", Label("已保存的截图", "Saved captures"));
+                Text("SavedValue", Label("保留", "Keep"));
                 Actions(Label("确认卸载", "Uninstall"), cancel);
                 UpdatePurgeWarning();
                 return;
             }
-            Headings(Updating ? Label("更新", "Update") : Label("安装", "Install"),
-                Label("安装位置", "Location"), Label("安装选项", "Options"));
+            Text("Heading", Updating ? Label("更新", "Update") : Label("安装", "Install"));
+            Text("Location", Label("安装位置", "Location"));
             _pathButton.Content = _directory.Length == 0 ? Label("未选择目录", "No folder selected") : _displayPath;
             _pathButton.ToolTip = _directory.Length == 0 ? Label("编辑目录", "Edit folder") : _directory;
             AutomationProperties.SetName(_pathButton, Label("编辑安装目录 ", "Edit installation folder ") + _directory);
             Show("PathButton", true);
-            _folderLink.Content = Label("更改目录 ↗", "Change folder ↗");
-            Show("FolderLink", _directory.Length > 0);
+            Show("FolderLink", true);
             Actions(Updating ? Label("立即更新", "Update") : Label("立即安装", "Install"), cancel);
             if (_directory.Length == 0)
             {
@@ -303,9 +303,12 @@ namespace LumeShotSetup
         private void UpdatePurgeWarning()
         {
             _primary.Content = Purge ? Label("卸载并清除设置", "Uninstall & clear") : Label("确认卸载", "Uninstall");
-            Text("DetailB", Purge
-                ? Label("设置和日志删除后无法恢复", "This cannot be undone.")
-                : Label("已保存的截图不受影响", "Saved captures will be kept."));
+            var foreground = (Brush)_view.Resources[Purge ? "Danger" : "MutedInk"];
+            _removePrefs.Foreground = foreground;
+            _primary.Foreground = (Brush)_view.Resources[Purge ? "Danger" : "Ink"];
+            Element<TextBlock>("DetailB").Foreground = foreground;
+            Text("DetailB", Purge ? Label("设置和日志删除后无法恢复", "This cannot be undone.") : null);
+            if (Purge) Reveal(Element<TextBlock>("DetailB"));
         }
 
         private void EditPath()
@@ -336,6 +339,7 @@ namespace LumeShotSetup
                 EndEdit(e.Key == Key.Enter);
                 _pathButton.Focus();
             }
+            else if (e.Key == Key.Escape && _page == Page.Failure) ShowOptions();
             else if (e.Key == Key.Escape) Close();
             else if (e.Key == Key.F2 || (e.Key == Key.L && Keyboard.Modifiers == ModifierKeys.Control)) EditPath();
             else return;
@@ -411,28 +415,28 @@ namespace LumeShotSetup
         internal void ShowWorking()
         {
             ChangePage(Page.Working);
-            Text("Status", VersionLabel());
             if (_uninstall)
             {
-                Headings(Label("正在卸载", "Uninstalling"), Label("正在移除", "Removing"),
-                    Purge ? Label("同时移除", "Also removing") : Label("保留内容", "Keeping"));
-                Text("LineA", Label("程序、快捷方式和启动项", "App, shortcuts and startup"));
-                Text("DetailA", _displayPath, _directory);
-                Text("LineB", Label("个人设置和日志", "Settings and logs"));
-                Text("DetailB", Purge ? Label("不会删除截图", "Captures will be kept.") : Label("已保存的截图", "Saved captures"));
+                Text("Heading", Label("正在卸载", "Uninstalling"));
+                Text("Status", Label("移除程序、快捷方式和启动项", "Removing app, shortcuts and startup"));
+                Text("ProgressHint", Purge
+                    ? Label("同时删除设置和日志，保留已保存的截图", "Removing settings and logs. Saved captures will be kept.")
+                    : Label("保留设置、日志和已保存的截图", "Your settings, logs and saved captures will be kept."));
                 return;
             }
-            Headings(Updating ? Label("正在更新", "Updating") : Label("正在安装", "Installing"),
-                Updating ? Label("更新进度", "Progress") : Label("安装进度", "Progress"), Label("当前步骤", "Current step"));
+            Text("Heading", Updating ? Label("正在更新", "Updating") : Label("正在安装", "Installing"));
             SetProgress(0, Label("正在准备", "Preparing"));
-            Text("DetailB", _displayPath, _directory);
+            Text("ProgressHint", Updating
+                ? Label("保留快捷键和保存位置", "Your shortcuts and save folder will stay the same.")
+                : Label("安装完成后可直接启动 LumeShot", "You can open LumeShot once setup is complete."), _directory);
         }
 
         internal void SetProgress(int percent, string stage)
         {
+            if (_uninstall || _page != Page.Working) return;
             Element<ProgressBar>("Track").Value = percent;
             Text("Percentage", percent.ToString(CultureInfo.InvariantCulture) + "%");
-            Text("LineB", stage);
+            Text("Status", stage);
         }
 
         internal void ShowFinished()
@@ -440,79 +444,84 @@ namespace LumeShotSetup
             ChangePage(Page.Finished);
             if (_uninstall)
             {
-                Headings(Label("卸载完成", "Uninstalled"), Label("已移除", "Removed"), Label("已保留", "Kept"));
+                Text("Heading", Label("卸载完成", "Uninstalled"));
+                Text("HeadA", Label("已移除", "Removed"));
                 Text("LineA", Label("程序、快捷方式和启动项", "App, shortcuts and startup"));
-                string settings = Label("个人设置和日志", "Settings and logs");
-                string captures = Label("已保存的截图", "Saved captures");
-                Text("DetailA", Purge ? settings : _displayPath, Purge ? null : _directory);
-                Text("LineB", Purge ? captures : settings);
-                Text("DetailB", Purge ? null : captures);
+                Text("HeadB", Label("已保存的截图", "Saved captures"));
+                Text("LineB", Label("已保留", "Kept"));
+                Text("HeadC", Label("个人设置和日志", "Settings and logs"));
+                Text("LineC", Purge ? Label("已删除", "Removed") : Label("已保留", "Kept"));
                 Actions(Label("完成", "Done"));
                 return;
             }
-
-            Headings(Updating ? Label("更新完成", "Updated") : Label("安装完成", "Installed"),
-                Label("安装位置", "Location"), Updating ? Label("个人设置", "Preferences") : Label("默认快捷键", "Default shortcuts"));
-            Text("LineA", _displayPath, _directory);
-            _folderLink.Content = Label("打开目录 ↗", "Open folder ↗");
-            Show("FolderLink", true);
+            Text("Heading", Updating ? Label("更新完成", "Updated") : Label("安装完成", "Installed"));
+            Text("HeadA", Label("安装位置", "Location"));
+            var open = Element<Button>("OpenFolder");
+            open.Content = _displayPath + "  ↗";
+            open.ToolTip = _directory;
+            AutomationProperties.SetName(open, Label("打开目录 ", "Open folder ") + _directory);
             if (Updating)
             {
-                Text("LineB", Label("已保留原有设置", "Your settings are intact"));
-                Text("DetailB", Label("快捷键和保存位置不变", "Shortcuts and folder unchanged"));
+                Text("HeadB", Label("个人设置", "Preferences"));
+                Text("LineB", Label("快捷键和保存位置不变", "Shortcuts and folder unchanged"));
             }
             else
             {
-                Text("KeyA", Label("区域截图", "Capture a region"));
-                Text("KeyB", Label("贴到桌面", "Pin to desktop"));
+                Text("HeadB", Label("区域截图", "Capture a region"));
+                Text("LineB", "F1");
+                Text("HeadC", Label("贴到桌面", "Pin to desktop"));
+                Text("LineC", "F3");
             }
             Actions(Label("启动 LumeShot", "Open LumeShot"), Label("关闭", "Close"));
         }
 
         internal void ShowFailure(Exception ex)
         {
-            ShowOptions();
+            ChangePage(Page.Failure);
+            string title = _uninstall ? Label("无法卸载", "Uninstall failed")
+                : Updating ? Label("更新失败", "Update failed") : Label("安装失败", "Install failed");
+            string problem = Label("操作未完成", "Operation incomplete");
+            string message;
+            int code = ex.HResult & 0xffff;
             if (ex is AppRunningException)
             {
-                Text("Heading", Label("请先退出", "Exit LumeShot"));
-                Error(Label("请保存贴图，从托盘退出后重试。", "Save your pins, then exit LumeShot from the tray and try again."));
+                title = Label("请先退出", "Exit LumeShot");
+                problem = Label("LumeShot 正在运行", "LumeShot is running");
+                message = Label("请保存贴图，从系统托盘退出后重试。", "Save your pins, then exit LumeShot from the tray and try again.");
             }
             else if (!_uninstall && (ex is ArgumentException || ex is NotSupportedException ||
                 ex is PathTooLongException || ex is UnauthorizedAccessException || ex is DirectoryNotFoundException))
             {
-                Error(Label("请选择可写入的本地文件夹。", "Choose a writable local folder."), ex);
+                problem = Label("无法写入安装目录", "Cannot write to this folder");
+                message = Label("请返回并选择可写入的本地文件夹。", "Go back and choose a writable local folder.");
             }
+            else if (ex is IOException && (code == 32 || code == 33))
+                message = Label("文件被占用，请关闭相关程序后重试。", "Files are in use. Close the other app and try again.");
+            else if (ex is IOException && (code == 112 || code == 39))
+                message = Label("磁盘空间不足，请清理后重试。", "Free up disk space and try again.");
+            else if (ex is UnauthorizedAccessException)
+                message = Label("无法访问程序目录，请检查权限。", "Check your folder permissions.");
+            else if (_uninstall && (ex is InvalidDataException || ex is InvalidOperationException))
+                message = Label("请先在原目录重新安装后再卸载。", "Reinstall to the original folder first.");
+            else if (ex is AggregateException)
+                message = Label("回退未完成，请保留备份目录。", "Restore incomplete. Keep the backup folder.");
+            else if (ex is InvalidDataException)
+                message = Label("请检查程序目录和安装包。", "Check the folder and setup file.");
             else
-            {
-                Text("Heading", _uninstall ? Label("无法卸载", "Uninstall failed")
-                    : Updating ? Label("更新失败", "Update failed") : Label("安装失败", "Install failed"));
-                string message;
-                int code = ex.HResult & 0xffff;
-                if (ex is IOException && (code == 32 || code == 33))
-                    message = Label("文件被占用，请关闭相关程序后重试。", "Files are in use. Close the other app and try again.");
-                else if (ex is IOException && (code == 112 || code == 39))
-                    message = Label("磁盘空间不足，请清理后重试。", "Free up disk space and try again.");
-                else if (ex is UnauthorizedAccessException)
-                    message = Label("无法访问程序目录，请检查权限。", "Check your folder permissions.");
-                else if (_uninstall && (ex is InvalidDataException || ex is InvalidOperationException))
-                    message = Label("请先在原目录重新安装后再卸载。", "Reinstall to the original folder first.");
-                else if (ex is AggregateException)
-                    message = Label("回退未完成，请保留备份目录。", "Restore incomplete. Keep the backup folder.");
-                else if (ex is InvalidDataException)
-                    message = Label("请检查程序目录和安装包。", "Check the folder and setup file.");
-                else
-                    message = Label("请检查文件和权限，再重试。", "Check files and permissions, then retry.");
-                Error(message, ex);
-            }
-            _primary.Content = _uninstall && !(ex is AppRunningException) ? Label("重试卸载", "Retry") : Label("重试", "Retry");
+                message = Label("请检查文件和权限，再重试。", "Check files and permissions, then retry.");
+            Text("Heading", title);
+            Text("ProblemTitle", problem);
+            Text("ProblemDetail", message, ex.Message);
+            Actions(Purge ? Label("重试并清除设置", "Retry & clear") :
+                _uninstall ? Label("重试卸载", "Retry uninstall") : Label("重试", "Retry"), Label("返回", "Back"));
         }
 
         internal void ShowDamagedPackage()
         {
             ChangePage(Page.Damaged);
-            Headings(Label("无法安装", "Setup failed"), Label("安装包", "Installer"), Label("处理方法", "Next step"));
-            Text("LineA", Label("安装文件不完整", "Incomplete setup file"));
-            Text("LineB", Label("请重新下载完整安装包", "Download the installer again."));
+            Text("Heading", Label("无法安装", "Setup failed"));
+            Text("ProblemTitle", Label("安装文件不完整", "Incomplete setup file"));
+            Text("ProblemDetail", Label("请重新下载完整安装包。", "Download the installer again."));
             Actions(Label("关闭", "Close"));
         }
 

@@ -79,7 +79,9 @@ namespace Greenshot.Annotation
             AnnotationItem activeDraft,
             AnnotationItem selectedItem,
             bool showSelectionChrome,
-            double handleScale = 1.0)
+            double handleScale = 1.0,
+            AnnotationItem appearing = null,
+            Transform entrance = null)
         {
             // Bind only a reference. Normal selections and vector tools never need a pixel buffer.
             if (!ReferenceEquals(_source, sourceBitmap))
@@ -92,7 +94,10 @@ namespace Greenshot.Annotation
             {
                 for (int i = 0; i < items.Count; i++)
                 {
+                    bool animate = showSelectionChrome && entrance != null && ReferenceEquals(items[i], appearing);
+                    if (animate) dc.PushTransform(entrance);
                     DrawItem(dc, items[i]);
+                    if (animate) dc.Pop();
                 }
             }
 
@@ -305,7 +310,7 @@ namespace Greenshot.Annotation
             dc.DrawEllipse(fill, rimPen, center, r, r);
 
             string numText = Math.Max(1, item.StepNumber).ToString(CultureInfo.InvariantCulture);
-            double fontSize = numText.Length >= 2 ? r * 0.96 : r * 1.18;
+            double fontSize = r * Math.Min(1.18, 2.02 / numText.Length);
             var fg = new SolidColorBrush(isLightFill ? Color.FromRgb(0x14, 0x14, 0x18) : Colors.White);
             fg.Freeze();
             var ft = new FormattedText(numText, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, StepBadgeTypeface, fontSize, fg, 1.0);
@@ -330,9 +335,9 @@ namespace Greenshot.Annotation
         {
             var rect = item.GetBounds();
             if (rect.Width < 1 && rect.Height < 1) return;
-            var pen = CreateStrokePen(item.StrokeColor, item.StrokeThickness);
-            double r = Math.Min(3.0, Math.Min(rect.Width, rect.Height) * 0.2);
-            dc.DrawRoundedRectangle(null, pen, rect, r, r);
+            var pen = new Pen(new SolidColorBrush(item.StrokeColor), item.StrokeThickness) { LineJoin = PenLineJoin.Miter };
+            pen.Freeze();
+            dc.DrawRectangle(null, pen, rect);
         }
 
         private static void DrawEllipse(DrawingContext dc, AnnotationItem item)
@@ -607,7 +612,7 @@ namespace Greenshot.Annotation
                 var bounds = item.GetBounds();
                 var bg = new SolidColorBrush(item.StrokeColor);
                 bg.Freeze();
-                dc.DrawRoundedRectangle(bg, null, bounds, 6.0, 6.0);
+                dc.DrawRectangle(bg, null, bounds);
 
                 Color readable = Luminance(item.StrokeColor) > 0.45
                     ? Color.FromRgb(0x12, 0x12, 0x16)

@@ -281,6 +281,7 @@ namespace Greenshot.Pin
 
             // 3. Crisp 1px optical rim matching ImagePinWindow's exact active/inactive/annotation/OCR border color
             DrawOpticalRim(dst, stride, padPx, imgW, imgH, rimArgb);
+            DrawPinMark(_dibBits, stride, padPx, imgW, imgH, dpiScale);
 
             // 4. Keep the badge in sync with ImagePinWindow.MicroHud during the zoom handoff.
             if (!string.IsNullOrEmpty(hudText) && imgW >= (int)(66 * dpiScale) && imgH >= (int)(32 * dpiScale))
@@ -550,6 +551,18 @@ namespace Greenshot.Pin
             for (int y = bottom + 1; y < winH; y++) FillRow(y);
         }
 
+        // OuterGrid is hidden during wheel zoom. Paint the same corner on the output frame only.
+        private static void DrawPinMark(IntPtr bits, int stride, int pad, int imageWidth, int imageHeight, double scale)
+        {
+            var (arm, stroke) = Styles.ViewfinderCorner.MeasurePixels(imageWidth, imageHeight, scale);
+            for (int y = 0; y < arm + stroke; y++)
+            {
+                uint* row = (uint*)bits + (pad + y) * stride + pad;
+                int end = y < stroke ? arm + stroke : stroke;
+                for (int x = 0; x < end; x++) row[x] = 0xFFFF5031u;
+            }
+        }
+
         private static uint ShadowPixel(double dx, double dy, double invPad)
         {
             double t = Math.Sqrt(dx * dx + dy * dy) * invPad;
@@ -628,15 +641,15 @@ namespace Greenshot.Pin
                 if (bx + bw >= winW - pad || by + bh >= winH - pad) return;
 
                 var badge = new Rectangle(bx, by, bw, bh);
-                using (var bg = new SolidBrush(Color.FromArgb(0xFF, 0xFC, 0xFB, 0xF7)))
+                using (var bg = new SolidBrush(Color.FromArgb(0xFF, 0x1A, 0x1B, 0x1D)))
                 {
                     g.FillRectangle(bg, badge);
                 }
-                using (var pen = new Pen(Color.FromArgb(0x34, 0x14, 0x14, 0x11), 1f))
+                using (var pen = new Pen(Color.FromArgb(0xFF, 0x45, 0x46, 0x48), 1f))
                 {
                     g.DrawRectangle(pen, bx, by, bw - 1, bh - 1);
                 }
-                using (var fg = new SolidBrush(Color.FromArgb(0xFF, 0x14, 0x14, 0x11)))
+                using (var fg = new SolidBrush(Color.FromArgb(0xFF, 0xF7, 0xF6, 0xF1)))
                 {
                     g.DrawString(text, font, fg, bx + padX, by + padY, StringFormat.GenericTypographic);
                 }

@@ -41,6 +41,9 @@ namespace Greenshot.Settings.Views
         private void ShowUpdate(string heading, string detail, string action, int percent = -1)
         {
             UpdateHeading.Text = heading;
+            UpdateHeading.Visibility = heading == "版本更新" ? Visibility.Collapsed : Visibility.Visible;
+            UpdateStatusText.ToolTip = detail;
+            UpdateStatusText.MaxHeight = UpdateHeading.Visibility == Visibility.Visible ? 21 : 38;
             UpdateStatusText.Text = detail;
             CheckUpdateBtn.Content = action;
             UpdateProgress.Visibility = percent < 0 ? Visibility.Collapsed : Visibility.Visible;

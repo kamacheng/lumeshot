@@ -58,7 +58,7 @@ namespace Greenshot.Pin
         private PinToolbarWindow _options;
         public FloatingToolbar FloatingToolbar { get; }
 
-        private PinToolbarWindow(FrameworkElement panel, Window owner)
+        internal PinToolbarWindow(FrameworkElement panel, Window owner)
         {
             InitializeComponent();
             PanelHost.Content = panel;
@@ -127,9 +127,6 @@ namespace Greenshot.Pin
                 (pinRect.Top - work.Top) / monScale + shadowPad,
                 Math.Max(1, (pinRect.Right - pinRect.Left) / monScale - shadowPad * 2),
                 Math.Max(1, (pinRect.Bottom - pinRect.Top) / monScale - shadowPad * 2));
-            bool showOptions = FloatingToolbar.PropertyCapsule.Visibility == Visibility.Visible;
-            var layout = FloatingToolbar.GetLayout(selection, new Size(work.Width / monScale, work.Height / monScale));
-
             void MovePanel(PinToolbarWindow window, Rect rect)
             {
                 if (!window.IsVisible) window.Show();
@@ -139,6 +136,15 @@ namespace Greenshot.Pin
                 SetWindowPos(hwnd, IntPtr.Zero, x, y, 0, 0, SwpNoSize | SwpNoZOrder | SwpNoActivate);
             }
 
+            var monitor = new Size(work.Width / monScale, work.Height / monScale);
+            if (PanelHost.Content is PinActionBar actions)
+            {
+                MovePanel(this, actions.Place(selection, monitor));
+                return;
+            }
+            if (FloatingToolbar == null) return;
+            bool showOptions = FloatingToolbar.PropertyCapsule.Visibility == Visibility.Visible;
+            var layout = FloatingToolbar.GetLayout(selection, monitor);
             MovePanel(this, layout.Bar);
             if (showOptions)
             {

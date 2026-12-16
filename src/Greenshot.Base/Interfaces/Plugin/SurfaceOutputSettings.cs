@@ -95,6 +95,9 @@ namespace Greenshot.Base.Interfaces.Plugin
         /// </summary>
         public int PngCompressionLevel { get; set; }
 
+        // Per-export policy. Quick save should not change normal file or clipboard preferences.
+        internal bool PreferFastPng { get; set; }
+
         public List<IEffect> Effects { get; } = new List<IEffect>();
 
         public bool ReduceColors

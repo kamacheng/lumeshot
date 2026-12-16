@@ -25,6 +25,7 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using Dapplo.Ini;
+using Greenshot.Base.Core.Enums;
 using Greenshot.Base.Hdr;
 using Greenshot.Base.Interfaces;
 using Greenshot.Base.Interfaces.Plugin;
@@ -59,11 +60,14 @@ namespace Greenshot.Base.Core.Export
         /// Save the source to the file.
         /// </summary>
         /// <exception cref="FileAlreadyExistsException">The file exists and allowOverwrite is false</exception>
-        public static async Task<string> SaveAsync(IExportSource source, string fullPath, bool allowOverwrite, SurfaceOutputSettings outputSettings, CancellationToken cancellationToken)
+        public static Task<string> SaveAsync(IExportSource source, string fullPath, bool allowOverwrite, SurfaceOutputSettings outputSettings, CancellationToken cancellationToken) =>
+            SaveAsync(source, fullPath, allowOverwrite ? FileExistsAction.Overwrite : FileExistsAction.Ask, outputSettings, cancellationToken);
+
+        internal static async Task<string> SaveAsync(IExportSource source, string fullPath, FileExistsAction ifExists, SurfaceOutputSettings outputSettings, CancellationToken cancellationToken)
         {
             if (source == null) throw new ArgumentNullException(nameof(source));
             if (outputSettings == null) throw new ArgumentNullException(nameof(outputSettings));
-            return await SaveEncodedAsync(() => EncodeAsync(source, outputSettings, cancellationToken), fullPath, allowOverwrite, cancellationToken).ConfigureAwait(false);
+            return await SaveEncodedAsync(() => EncodeAsync(source, outputSettings, cancellationToken), fullPath, ifExists, cancellationToken).ConfigureAwait(false);
         }
 
         /// <summary>
@@ -91,10 +95,10 @@ namespace Greenshot.Base.Core.Export
         public static Task<string> SaveEncodedAsync(EncodedImage encoded, string fullPath, bool allowOverwrite, CancellationToken cancellationToken)
         {
             if (encoded == null) throw new ArgumentNullException(nameof(encoded));
-            return SaveEncodedAsync(() => Task.FromResult(encoded), fullPath, allowOverwrite, cancellationToken);
+            return SaveEncodedAsync(() => Task.FromResult(encoded), fullPath, allowOverwrite ? FileExistsAction.Overwrite : FileExistsAction.Ask, cancellationToken);
         }
 
-        private static async Task<string> SaveEncodedAsync(Func<Task<EncodedImage>> encode, string fullPath, bool allowOverwrite, CancellationToken cancellationToken)
+        private static async Task<string> SaveEncodedAsync(Func<Task<EncodedImage>> encode, string fullPath, FileExistsAction ifExists, CancellationToken cancellationToken)
         {
             fullPath = FilenameHelper.MakeFqFilenameSafe(fullPath);
             string directory = Path.GetDirectoryName(fullPath);
@@ -103,7 +107,7 @@ namespace Greenshot.Base.Core.Export
                 Directory.CreateDirectory(directory);
             }
 
-            if (!allowOverwrite && File.Exists(fullPath))
+            if (ifExists == FileExistsAction.Ask && File.Exists(fullPath))
             {
                 throw new FileAlreadyExistsException(fullPath);
             }
@@ -121,9 +125,14 @@ namespace Greenshot.Base.Core.Export
                 }
 
                 cancellationToken.ThrowIfCancellationRequested();
+                if (ifExists == FileExistsAction.AddNumber)
+                {
+                    return MoveToFreeName(tmpPath, fullPath, cancellationToken);
+                }
+
                 if (File.Exists(fullPath))
                 {
-                    if (!allowOverwrite)
+                    if (ifExists != FileExistsAction.Overwrite)
                     {
                         throw new FileAlreadyExistsException(fullPath);
                     }
@@ -152,6 +161,27 @@ namespace Greenshot.Base.Core.Export
             }
 
             return fullPath;
+        }
+
+        // Two quick saves can finish in the same second. Only Move can claim a name atomically.
+        // If another save wins, retry the rename without encoding or writing the pixels again.
+        private static string MoveToFreeName(string tmpPath, string fullPath, CancellationToken cancellationToken)
+        {
+            string target = NumberedFileNames.FirstFree(fullPath);
+            for (int attempt = 0; ; attempt++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                try
+                {
+                    File.Move(tmpPath, target);
+                    return target;
+                }
+                catch (IOException ex) when ((ex.HResult & 0xffff) is 80 or 183) // ERROR_FILE_EXISTS, ERROR_ALREADY_EXISTS
+                {
+                    if (attempt >= 16) throw new FileAlreadyExistsException(target);
+                    target = NumberedFileNames.FirstFree(NumberedFileNames.Next(target));
+                }
+            }
         }
 
         /// <summary>

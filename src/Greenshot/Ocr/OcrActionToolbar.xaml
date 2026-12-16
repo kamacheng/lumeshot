@@ -10,7 +10,7 @@
             <Style x:Key="TextAction" TargetType="Button" BasedOn="{StaticResource CeramicButton}">
                 <Setter Property="Height" Value="34"/>
                 <Setter Property="Padding" Value="2,0"/>
-                <Setter Property="FontSize" Value="14"/>
+                <Setter Property="FontSize" Value="13"/>
                 <Setter Property="Focusable" Value="False"/>
                 <Setter Property="Margin" Value="1,0"/>
                 <Style.Triggers>
@@ -41,9 +41,9 @@
                             Margin="76,0,0,0" Height="26" Visibility="Collapsed" FontSize="13" Click="OnUseSelectionClick"/>
                     <TextBlock x:Name="EditorHint" Text="Ctrl + Enter 复制　Esc 收起" HorizontalAlignment="Right"
                                VerticalAlignment="Center" FontSize="13" Foreground="{StaticResource MutedInk}"/>
-                    <TextBox x:Name="EditorTextBox" Grid.Row="1" Margin="0,4,0,3" Padding="8,7"
-                             TextWrapping="Wrap" AcceptsReturn="True" VerticalScrollBarVisibility="Auto"
-                             FontSize="15" TextBlock.LineHeight="25" Background="White" Foreground="{StaticResource Ink}"
+                    <TextBox x:Name="EditorTextBox" Grid.Row="1" Margin="0,4,0,3" Padding="9,6"
+                             TextWrapping="Wrap" AcceptsReturn="True" AcceptsTab="True" VerticalScrollBarVisibility="Auto"
+                             FontSize="15" TextBlock.LineHeight="25" Background="#131416" Foreground="{StaticResource Ink}"
                              CaretBrush="{StaticResource Accent}" SelectionBrush="{StaticResource Accent}" SelectionOpacity="0.24"
                              BorderThickness="1" BorderBrush="{StaticResource Hairline}" InputMethod.IsInputMethodEnabled="True"
                              PreviewKeyDown="EditorTextBox_PreviewKeyDown" TextChanged="EditorTextBox_TextChanged"
@@ -65,7 +65,11 @@
                                VerticalAlignment="Center" Foreground="{StaticResource MutedInk}" FontSize="13"
                                TextTrimming="CharacterEllipsis" AutomationProperties.LiveSetting="Polite"
                                ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
-                    <Rectangle Grid.Column="1" Width="1" Height="16" Fill="{StaticResource Hairline}"/>
+                    <Border Grid.ColumnSpan="7" x:Name="ScanTrack" IsHitTestVisible="False" ClipToBounds="True" Height="2" VerticalAlignment="Bottom">
+                        <Border x:Name="Scan" Width="92" Background="{StaticResource Vermilion}" HorizontalAlignment="Left" Visibility="Collapsed">
+                            <Border.RenderTransform><TranslateTransform x:Name="ScanPosition" X="-92"/></Border.RenderTransform>
+                        </Border>
+                    </Border>
                     <Button Grid.Column="2" x:Name="BtnSelectAll" Content="全选" Style="{StaticResource TextAction}"
                             ToolTip="全选或取消全选 (Ctrl+A)" Click="OnSelectAllClick"/>
                     <Button Grid.Column="3" x:Name="BtnEdit" Content="校对" Style="{StaticResource TextAction}"

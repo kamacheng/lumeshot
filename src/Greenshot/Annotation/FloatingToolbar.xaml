@@ -34,7 +34,6 @@
                             </Grid>
                             <ControlTemplate.Triggers>
                                 <Trigger Property="Tag" Value="Active">
-                                    <Setter Property="Foreground" Value="{StaticResource Ink}"/>
                                     <Setter Property="FontWeight" Value="SemiBold"/>
                                     <Setter TargetName="Line" Property="Background" Value="{StaticResource Vermilion}"/>
                                 </Trigger>
@@ -46,6 +45,15 @@
                     </Setter.Value>
                 </Setter>
             </Style>
+            <Style x:Key="Weight" TargetType="Button" BasedOn="{StaticResource Choice}">
+                <Setter Property="Width" Value="24"/>
+                <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+                <Style.Triggers>
+                    <Trigger Property="Tag" Value="Active">
+                        <Setter Property="Foreground" Value="{StaticResource Vermilion}"/>
+                    </Trigger>
+                </Style.Triggers>
+            </Style>
             <Style x:Key="Swatch" TargetType="Button" BasedOn="{StaticResource Command}">
                 <Setter Property="Width" Value="25"/>
                 <Setter Property="Height" Value="28"/>
@@ -53,7 +61,7 @@
                     <Setter.Value>
                         <ControlTemplate TargetType="Button">
                             <Grid Background="Transparent">
-                                <Ellipse Width="14" Height="14" Fill="{TemplateBinding Background}" Stroke="#20141411"/>
+                                <Ellipse Width="14" Height="14" Fill="{TemplateBinding Background}" Stroke="#56F7F6F1"/>
                                 <Ellipse x:Name="Ring" Width="20" Height="20" StrokeThickness="1.4"/>
                             </Grid>
                             <ControlTemplate.Triggers>
@@ -79,17 +87,17 @@
 
     <!-- Only the two paper surfaces intercept input. The rest of this monitor is transparent. -->
     <Canvas x:Name="Panels">
-        <ContentControl x:Name="CommandBar" Style="{StaticResource PorcelainPanel}" Width="508" Height="42"
+        <ContentControl x:Name="CommandBar" Style="{StaticResource PorcelainPanel}" Width="532" Height="42"
                         AutomationProperties.HelpText="Tab 隐藏或显示工具栏">
             <Viewbox StretchDirection="DownOnly">
                 <Grid x:Name="CommandStrip">
                     <Grid.Style>
                         <Style TargetType="Grid">
-                            <Setter Property="Width" Value="496"/>
-                            <Setter Property="Height" Value="30"/>
+                            <Setter Property="Width" Value="520"/>
+                            <Setter Property="Height" Value="36"/>
                             <Style.Triggers>
                                 <Trigger Property="Tag" Value="Compact">
-                                    <Setter Property="Width" Value="444"/>
+                                    <Setter Property="Width" Value="456"/>
                                     <Setter Property="Height" Value="28"/>
                                 </Trigger>
                             </Style.Triggers>
@@ -101,7 +109,7 @@
                         <ColumnDefinition Width="60*"/>
                         <ColumnDefinition Width="11*"/>
                         <ColumnDefinition Width="120*"/>
-                        <ColumnDefinition Width="46*"/>
+                        <ColumnDefinition Width="70*"/>
                     </Grid.ColumnDefinitions>
                     <UniformGrid Rows="1" Columns="8">
                         <Button x:Name="BtnRect" Style="{StaticResource DrawingTool}" AutomationProperties.Name="矩形"
@@ -190,15 +198,14 @@
                         <Button.Style>
                             <Style TargetType="Button" BasedOn="{StaticResource Command}">
                                 <Setter Property="FontWeight" Value="SemiBold"/>
-                                <Style.Triggers>
-                                    <Trigger Property="IsMouseOver" Value="True">
-                                        <Setter Property="Background" Value="{StaticResource Ink}"/>
-                                        <Setter Property="Foreground" Value="White"/>
-                                    </Trigger>
-                                </Style.Triggers>
+                                <Setter Property="FontSize" Value="13"/>
                             </Style>
                         </Button.Style>
-                        <TextBlock x:Name="CopyButtonLabel" Text="复制"/>
+                        <StackPanel Orientation="Horizontal">
+                            <Path x:Name="CopyGlyph" Style="{StaticResource ToolGlyph}" Margin="0,0,4,0"
+                                  Data="M7,7 H17 V17 H7 Z M4,13 H3 V3 H13 V4"/>
+                            <TextBlock x:Name="CopyButtonLabel" Text="复制" VerticalAlignment="Center"/>
+                        </StackPanel>
                     </Button>
                 </Grid>
             </Viewbox>
@@ -224,13 +231,13 @@
                         <Rectangle Style="{StaticResource Divider}"/>
                     </StackPanel>
                     <StackPanel x:Name="InkPresets" Orientation="Horizontal">
-                        <Button x:Name="BtnSizeSmall" Style="{StaticResource Choice}" Width="24" AutomationProperties.Name="细 / 小号" ToolTip="细 / 小号" Click="OnSizeSmallClick">
+                        <Button x:Name="BtnSizeSmall" Style="{StaticResource Weight}" AutomationProperties.Name="细 / 小号" ToolTip="细 / 小号" Click="OnSizeSmallClick">
                             <Ellipse Width="5" Height="5" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
                         </Button>
-                        <Button x:Name="BtnSizeMedium" Style="{StaticResource Choice}" Width="24" AutomationProperties.Name="中 / 标准" ToolTip="中 / 标准" Click="OnSizeMediumClick">
+                        <Button x:Name="BtnSizeMedium" Style="{StaticResource Weight}" AutomationProperties.Name="中 / 标准" ToolTip="中 / 标准" Click="OnSizeMediumClick">
                             <Ellipse Width="8" Height="8" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
                         </Button>
-                        <Button x:Name="BtnSizeLarge" Style="{StaticResource Choice}" Width="24" AutomationProperties.Name="粗 / 大号" ToolTip="粗 / 大号" Click="OnSizeLargeClick">
+                        <Button x:Name="BtnSizeLarge" Style="{StaticResource Weight}" AutomationProperties.Name="粗 / 大号" ToolTip="粗 / 大号" Click="OnSizeLargeClick">
                             <Ellipse Width="12" Height="12" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
                         </Button>
                     </StackPanel>

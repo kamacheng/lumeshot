@@ -32,7 +32,7 @@ namespace Greenshot.Base.Wpf
         /// <summary>
         /// Cobalt used by the Porcelain panels.
         /// </summary>
-        public static readonly Color DefaultLightAccent = PorcelainPalette.Accent.Color;
+        public static readonly Color DefaultLightAccent = Color.FromRgb(0xBC, 0x2A, 0x12);
 
         /// <summary>
         /// Legacy dark accent.

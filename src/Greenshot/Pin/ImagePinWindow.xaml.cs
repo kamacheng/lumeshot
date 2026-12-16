@@ -175,6 +175,7 @@ namespace Greenshot.Pin
         private void InitializeCommon(IEnumerable<AnnotationItem> initialAnnotations)
         {
             InitializeComponent();
+            InitializeActions();
 
             ImageStage.Width = _pixelWidth;
             ImageStage.Height = _pixelHeight;
@@ -226,6 +227,7 @@ namespace Greenshot.Pin
         {
             if (_isClickThrough == enabled) return;
             _isClickThrough = enabled;
+            if (enabled) HideActions();
             if (enabled && _isAnnotating)
             {
                 ExitAnnotationMode();
@@ -242,6 +244,7 @@ namespace Greenshot.Pin
         {
             if (hidden)
             {
+                HideActions();
                 CancelZoomSessionImmediate();
                 if (_toolbarWindow != null) _toolbarWindow.Visibility = Visibility.Hidden;
                 if (_ocrToolbarWindow != null) _ocrToolbarWindow.Visibility = Visibility.Hidden;
@@ -694,6 +697,7 @@ namespace Greenshot.Pin
                 SetClickThrough(false);
             }
 
+            HideActions();
             _isAnnotating = true;
             AnnotationHost.IsHitTestVisible = true;
             AnnotationHost.ActiveTool = AnnotationToolKind.Select;
@@ -745,6 +749,7 @@ namespace Greenshot.Pin
 
         private void RepositionToolbar()
         {
+            PositionActions();
             if (_toolbarWindow != null && _toolbarWindow.IsVisible)
             {
                 _toolbarWindow.RepositionRelativeTo(this, ShadowPad);
@@ -835,6 +840,7 @@ namespace Greenshot.Pin
 
         private void OnPinPreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
         {
+            HideActions();
             if (_isWheelZooming || _zoomHandoffPending)
             {
                 CancelZoomSessionImmediate();
@@ -948,13 +954,15 @@ namespace Greenshot.Pin
 
             if (e.Delta != 0)
             {
+                HideActions();
                 StartWheelZoom(e.Delta / (double)Mouse.MouseWheelDeltaForOneLine);
+                QueueActions();
             }
         }
 
-        private static readonly SolidColorBrush EditRim = FrozenRim(0xED, 0xE9, 0x36, 0x18);
-        private static readonly SolidColorBrush FocusRim = FrozenRim(0x88, 0xFF, 0xFF, 0xFF);
-        private static readonly SolidColorBrush RestRim = FrozenRim(0x3C, 0xFF, 0xFF, 0xFF);
+        private static readonly SolidColorBrush EditRim = FrozenRim(0xFF, 0xFF, 0x50, 0x31);
+        private static readonly SolidColorBrush FocusRim = FrozenRim(0xAE, 0x28, 0x29, 0x2B);
+        private static readonly SolidColorBrush RestRim = FrozenRim(0x75, 0x28, 0x29, 0x2B);
 
         private static SolidColorBrush FrozenRim(byte alpha, byte red, byte green, byte blue)
         {
@@ -1169,6 +1177,7 @@ namespace Greenshot.Pin
             CancelZoomHandoffOnly();
             _zoomProxy.Hide();
             ScheduleZoomMemoryTrim();
+            QueueActions();
         }
 
         private void CancelZoomHandoffOnly()
@@ -1258,6 +1267,7 @@ namespace Greenshot.Pin
         {
             // Keep Window.Opacity = 1.0 so ContentHost (#02 hit floor) never passes clicks/wheel through at low opacity
             StageViewbox.Opacity = _pinOpacity;
+            PinMark.Opacity = _pinOpacity;
             RimBorder.Opacity = _pinOpacity;
             ClickThroughRim.Opacity = _pinOpacity;
             ShadowLayer.Opacity = _pinOpacity;
@@ -1588,6 +1598,7 @@ namespace Greenshot.Pin
                 SetClickThrough(false);
             }
 
+            HideActions();
             _isSelectingOcr = true;
             _activeOcrPinInstance = this;
 
@@ -1864,7 +1875,11 @@ namespace Greenshot.Pin
 
         private void ShowContextMenu()
         {
-            ThemedMenu.ShowAtCursor(BuildContextMenu());
+            HideActions();
+            _menuOpen = true;
+            var menu = BuildContextMenu();
+            menu.Closed += (_, _) => { _menuOpen = false; QueueActions(); };
+            ThemedMenu.ShowAtCursor(menu);
         }
 
         #endregion

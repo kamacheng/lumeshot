@@ -20,7 +20,7 @@ using Greenshot.Settings.Views;
 using Bitmap = System.Drawing.Bitmap;
 using GdiColor = System.Drawing.Color;
 
-internal static class PorcelainSmoke
+internal static partial class PorcelainSmoke
 {
     const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
     const BindingFlags Shared = BindingFlags.Static | BindingFlags.NonPublic;
@@ -41,11 +41,12 @@ internal static class PorcelainSmoke
             IniConfigHelper.EnsureInitialized();
             if (Array.IndexOf(args, "native") >= 0)
             {
-                NativeZoom();
-                NativeSettings();
                 NativeToolbars();
+                NativeSettings();
+                NativeZoom();
             }
             Editing();
+            OcrFormatting();
             OcrLifecycle();
             if (Array.IndexOf(args, "ocr") >= 0) WindowsOcr();
             FilterPixels();
@@ -60,7 +61,9 @@ internal static class PorcelainSmoke
                 RenderAt(2560, 1440, 1.5);
                 RenderAt(3840, 2160, 2);
                 RenderAt(1080, 1920, 1.5);
+                CheckGuides(new RenderTargetBitmap(6400, 2160, 96, 96, PixelFormats.Pbgra32), 1, -2560);
             }
+            if (gallery) CaptureGallery();
             Console.WriteLine("PASS {0} placements, {1} off-screen WPF frames", checkedLayouts, rendered);
             return 0;
         }
@@ -138,7 +141,17 @@ internal static class PorcelainSmoke
         }
         Invoke(w, "UpdateColorHint", new NativeRect(0, 0, width, height));
         Require(w.ColorHint.Visibility == Visibility.Visible, "missing color hint");
-        Set(w, "_cursorPos", new NativePoint(24, height - 10));
+        Invoke(w, "UpdateCrosshair", true);
+        Render(frame, size, target);
+        if (w.Aim.Visibility == Visibility.Visible)
+        {
+            var p = w.Aim.TranslatePoint(new Point(10.5, 10.5), frame);
+            Require(Math.Abs(p.X - 23.5) < .1 && Math.Abs(p.Y - 24.5) < .1, "crosshair missed target pixel");
+        }
+        Invoke(w, "UpdateCrosshair", false);
+        Require(w.Cursor != System.Windows.Input.Cursors.None, "hidden cursor after crosshair");
+        Require(Painted(w.ColorHint, frame).Right < width, "guide clipped");
+        Set(w, "_cursorPos", new NativePoint(width / 2, height - 10));
         Invoke(w, "UpdateColorHint", new NativeRect(0, 0, width, height));
         Require(w.ColorHint.Visibility == Visibility.Collapsed, "hint blocks the target pixel");
         w.Zoomer.Visibility = Visibility.Collapsed;
@@ -166,7 +179,7 @@ internal static class PorcelainSmoke
             for (int i = 2; i < pixels.Length; i += 4)
             {
                 if (pixels[i] > 64 && pixels[i] < 218) soft++;
-                if (pixels[i] <= 64 && pixels[i+1] >= 240) solid++;
+                if (pixels[i] >= 218 && pixels[i+1] >= 240) solid++;
             }
             Require(soft >= 8 && solid >= 4, button.Name + " lost smooth edges or contrast at " + scale);
         }
@@ -330,7 +343,30 @@ internal static class PorcelainSmoke
         {
             p.Show();
             var hwnd = new System.Windows.Interop.WindowInteropHelper(p).Handle;
+            Pump();
+            var initial = ImageCenter(p);
+            Invoke(p, "ShowActions");
+            Pump();
+            var strip = (PinToolbarWindow)p.OwnedWindows[0];
+            var buttons = (PinActionBar)strip.PanelHost.Content;
+            Require(strip.IsVisible && !strip.ShowActivated && buttons.Zoom.Text == "100%", "native pin hover failed");
+            AssertImage(p, initial, 960 * VisualTreeHelper.GetDpi(p).DpiScaleX, 540 * VisualTreeHelper.GetDpi(p).DpiScaleY, "hover");
+            buttons.Rotate.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Pump();
+            AssertImage(p, initial, 540, 960, "quick rotate");
+            for (int i = 0; i < 3; ++i) { p.Rotate90Clockwise(); Pump(); }
+            Invoke(p, "SetZoom", 1.5, null);
+            Pump();
+            Require(buttons.Zoom.Text == "150%", "stale pin readout");
+            buttons.Reset.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Pump();
+            AssertImage(p, initial, 960, 540, "quick reset");
+            p.SetPinHidden(true);
+            Require(!strip.IsVisible, "hidden pin leaked controls");
+            p.SetPinHidden(false);
+            Invoke(p, "ShowActions");
             p.SetClickThrough(true);
+            Require(!strip.IsVisible, "pin buttons leaked in click through");
             Pump();
             var limit = System.Windows.Forms.SystemInformation.MaxWindowTrackSize;
             foreach (var display in System.Windows.Forms.Screen.AllScreens)
@@ -497,6 +533,81 @@ internal static class PorcelainSmoke
             SimpleServiceProvider.Current.RemoveService<IOcrProvider>(selector);
             SimpleServiceProvider.Current.RemoveService<IOcrEngine>(engine);
         }
+    }
+
+    static DetectedOcrLine Cell(string text, int x, int y, int width)
+    {
+        return new DetectedOcrLine(new NativeRect(x, y, width, 14), text, null);
+    }
+
+    static OcrWordInfo Word(string text, int x, int width)
+    {
+        return new OcrWordInfo(text, new NativeRect(x, 8, width, 14));
+    }
+
+    static void OcrFormatting()
+    {
+        // Deliberately shuffled, with baseline jitter, a missing cell and a separate paragraph.
+        var rows = new[] {
+            Cell("合计", 192, 3, 28), Cell("1,280.00", 192, 25, 65), Cell("月卡", 6, 24, 28),
+            Cell("名称", 6, 2, 28), Cell("数量", 94, 1, 28), Cell("12", 94, 23, 16),
+            Cell("积分", 6, 45, 28), Cell("92.40", 192, 46, 44), Cell("单位为元", 192, 94, 56)
+        };
+        const string table = "名称\t数量\t合计\r\n月卡\t12\t1,280.00\r\n积分\t\t92.40";
+        string full = table + "\r\n\r\n单位为元";
+        var model = new OcrSelectionModel();
+        model.SetLines(rows);
+        Require(OcrLines.JoinLines(rows) == full && model.BuildAllText() == full && model.BuildSelectedText(true) == full,
+            "row order, empty table cell or paragraph: " + model.BuildAllText());
+        model.ToggleSelectAll();
+        Require(model.LineCount == 4 && model.SelectedLineCount == 4, "OCR counted fragments instead of rows");
+        Require(model.BuildSelectedText() == full, "select all changed line breaks");
+        model.ClearSelection();
+        foreach (int i in new[] { 0, 1, 7 }) model.ToggleLine(rows[i]);
+        string column = "合计\r\n1,280.00\r\n92.40";
+        Require(model.BuildSelectedText() == column &&
+            OcrLines.JoinLines(rows, new NativeRect(188, 0, 75, 65)) == column,
+            "single column retained unselected cells");
+        var mixed = new DetectedOcrLine(default(OcrBox), "unformatted", new List<OcrWordInfo> {
+            Word("总", 0, 14), Word("额", 14, 14), Word("：", 28, 10), Word("￥", 39, 9),
+            Word("1", 49, 6), Word("2", 59, 6), Word(".", 66, 2), Word("50", 69, 14),
+            Word("元", 84, 14), Word("，", 99, 7), Word("Hello", 109, 32), Word("world", 146, 36),
+            Word("!", 183, 4), Word("2026", 225, 32), Word("-", 258, 5), Word("12", 264, 15)
+        });
+        Require(model.BuildSingleLineText(mixed) == "总额：￥12.50元，Hello world!\t2026-12",
+            "mixed script or numeric spacing: " + model.BuildSingleLineText(mixed));
+        Require(OcrLines.JoinLines(new[] { mixed }, new NativeRect(108, 7, 80, 17)) == "Hello world!",
+            "filtered tokens inherited a leading tab");
+        var date = new DetectedOcrLine(default(OcrBox), null, new List<OcrWordInfo> {
+            Word("2026-12-16", 0, 80), Word("09", 84, 14), Word(":", 98, 3), Word("30", 102, 14) });
+        Require(model.BuildSingleLineText(date) == "2026-12-16 09:30", "date and time ran together");
+        var sparse = new[] { Cell("项目", 0, 0, 28), Cell("编号", 90, 0, 28), Cell("金额", 180, 0, 28),
+            Cell("12", 90, 22, 16), Cell("3.50", 180, 22, 32), Cell("月卡", 0, 44, 28), Cell("A8", 90, 44, 16) };
+        Require(OcrLines.JoinLines(sparse) == "项目\t编号\t金额\r\n\t12\t3.50\r\n月卡\tA8\t", "missing outside table cells");
+        Require(OcrLines.JoinLines(new[] { Cell("Line", 0, 0, 40), Cell("one", 69, 0, 26), Cell("Line two", 0, 24, 100) })
+            == "Line one\r\nLine two", "an isolated gap turned prose into a table");
+        var list = new[] { Cell("截图", 0, 0, 28), Cell("F1", 208, 0, 14),
+            Cell("快存", 0, 50, 28), Cell("F12", 201, 50, 21),
+            Cell("贴图", 0, 100, 28), Cell("F3", 208, 100, 14) };
+        Require(OcrLines.JoinLines(list) == "截图\tF1\r\n快存\tF12\r\n贴图\tF3",
+            "evenly spaced rows gained blank paragraphs");
+        var price = new DetectedOcrLine(default(OcrBox), "Price 2 per item", new List<OcrWordInfo> {
+            Word("Price", 0, 34), Word("2", 40, 8), Word("per", 54, 22), Word("item", 82, 29) });
+        var lostDigit = new DetectedOcrLine(default(OcrBox), "Price per item", new List<OcrWordInfo> {
+            Word("Price", 0, 34), Word("per", 54, 22), Word("item", 82, 29) });
+        var protectedPrice = Greenshot.Plugin.Win10.WindowsOcrRefinement.Refine(
+            new List<IOcrLineFeature> { price }, new List<IOcrLineFeature> { lostDigit }, CancellationToken.None);
+        Require(OcrLines.JoinLines(protectedPrice) == "Price 2 per item", "second OCR pass dropped a number");
+        var exact = new DetectedOcrLine(default(OcrBox), "one  two", new List<OcrWordInfo> {
+            Word("one", 0, 22), Word("two", 30, 22) }) { Source = TextSource.UiAutomation };
+        Require(model.BuildSingleLineText(exact) == "one  two", "native text spacing discarded");
+        var rotated = new List<IOcrLineFeature>();
+        foreach (var line in rows)
+            rotated.Add(new DetectedOcrLine(OcrBox.FromRect(line.Box.Unrotated, 7, new Point(130, 50)), line.Text, null));
+        Require(OcrLines.JoinLines(rotated) == full, "tilted table sorted by raw coordinates");
+        Require(string.IsNullOrEmpty(OcrLines.JoinLines(null)) && string.IsNullOrEmpty(OcrLines.JoinLines(new IOcrLineFeature[0])),
+            "empty OCR result");
+        Console.WriteLine("PASS OCR paragraphs, spaces, dates, amounts, partial selection and skewed table with empty cells");
     }
 
     static void OcrLifecycle()
@@ -753,13 +864,13 @@ internal static class PorcelainSmoke
                 Render(frame, size, target);
                 CheckSettingsCorners(frame, target);
                 Require(bounds.Contains(Painted(settings.ContentHost, frame)) &&
-                    !Painted(settings.TitleButton, frame).IntersectsWith(Painted(settings.Emblem, frame)),
+                    Painted(settings.TitleButton, frame).Contains(Painted(settings.Emblem, frame)),
                     "client area overflow: " + size + page);
                 if (page == "hotkeys")
                 {
-                    Require(bounds.Contains(Painted(settings.PassThroughKey, frame)) &&
-                        Painted(settings.RestorePinKey, frame).Left > Painted(settings.PinKeysPanel, frame).Left + 60,
-                        "narrow pin shortcut clipped");
+                    Require(bounds.Contains(Painted(settings.HotkeyPinBtn, frame)) &&
+                        Painted(settings.HotkeyPinBtn, frame).Bottom < Painted(settings.ResetKeysBtn, frame).Top,
+                        "narrow binding row clipped");
                     Snapshot("narrow-" + size.Width, target, size);
                 }
             }
@@ -781,7 +892,7 @@ internal static class PorcelainSmoke
                     check.Inflate(1, 1);
                     foreach (var item in new[] { tools.BtnRect, tools.BtnText, tools.BtnStep, tools.BtnRedo, tools.BtnOcr, tools.BtnCopy })
                         Require(check.Contains(Painted(item, tools)), "clipped command " + item.Name + " at " + size);
-                    Require(l.Compact == (size.Width < 528), "wrong strip variant");
+                    Require(l.Compact == (size.Width < ToolbarLayout.BarWidth + 20), "wrong strip variant");
                     if (!pin && kind == AnnotationToolKind.Text) Snapshot("compact-" + size.Width, target, size);
                 }
             }
@@ -811,12 +922,48 @@ internal static class PorcelainSmoke
         }
     }
 
+    static void CheckGuides(RenderTargetBitmap target, double scale, int originX = 0)
+    {
+        int width = target.PixelWidth, height = target.PixelHeight;
+        var w = new Greenshot.Capturing.Views.CaptureWindow(new NativeRect(originX, 0, width, height));
+        var frame = (FrameworkElement)w.Content;
+        var size = new Size(width / scale, height / scale);
+        Invoke(w, "ApplyDpiScale", new DpiScale(scale, scale));
+        Set(w, "_isRemoteSession", false);
+        int x = width / 3, y = height / 3;
+        Set(w, "_cursorPos", new NativePoint(x, y));
+        Invoke(w, "UpdateCrosshair", true);
+        Render(frame, size, target);
+        Require(PixelAlpha(target, 0, y) == 255 && PixelAlpha(target, width - 1, y) == 255 &&
+            PixelAlpha(target, x, 0) == 255 && PixelAlpha(target, x, height - 1) == 255,
+            "guides do not reach all four screen edges at " + size);
+        Require(PixelAlpha(target, x, y) == 0 && PixelAlpha(target, x + 1, 0) == 0x42 &&
+            PixelAlpha(target, 0, y + 1) == 0x42 && PixelAlpha(target, x + 2, 0) == 0,
+            "guide width or open sampling point at " + scale);
+        Require(!w.VerticalLine.IsHitTestVisible && !w.HorizontalLine.IsHitTestVisible, "guides intercept mouse input");
+
+        Set(w, "_cursorPos", new NativePoint(width - 1, height - 1));
+        Invoke(w, "UpdateCrosshair", true);
+        Render(frame, size, target);
+        Require(PixelAlpha(target, 0, height - 1) == 255 && PixelAlpha(target, width - 1, 0) == 255 &&
+            PixelAlpha(target, x, 0) == 0 && PixelAlpha(target, 0, y) == 0, "moving guides left trails");
+        Invoke(w, "UpdateCrosshair", false);
+        Render(frame, size, target);
+        Require(PixelAlpha(target, 0, height - 1) == 0 && PixelAlpha(target, width - 1, 0) == 0 &&
+            w.Aim.Visibility == Visibility.Collapsed, "guides still visible in the editor");
+        Set(w, "_isRemoteSession", true);
+        Invoke(w, "UpdateCrosshair", true);
+        Require(w.VerticalLine.Visibility == Visibility.Collapsed && w.HorizontalLine.Visibility == Visibility.Collapsed,
+            "remote optimization lost");
+    }
+
     static void RenderAt(int width, int height, double scale)
     {
         Console.WriteLine("Rendering {0}x{1} @ {2}%", width, height, scale * 100);
         CaptureEdges(scale);
         var size = new Size(width / scale, height / scale);
         var target = new RenderTargetBitmap(width, height, 96 * scale, 96 * scale, PixelFormats.Pbgra32);
+        CheckGuides(target, scale);
         var c = new AnnotationCanvas();
         var b = new FloatingToolbar();
         b.AttachCanvas(c);
@@ -870,6 +1017,19 @@ internal static class PorcelainSmoke
         NarrowLayouts(b, target);
         OcrPlacement(new OcrActionToolbar(), size, target);
         b.DetachCanvas();
+        var actions = new PinActionBar();
+        foreach (var region in layouts)
+        {
+            var bounds = actions.Place(region, size);
+            Require(new Rect(size).Contains(bounds), "pin bar off screen");
+            Render(actions, bounds.Size, target);
+            CheckRow(actions, actions, actions.Reset, actions.Rotate, actions.Edit, actions.Read, actions.Copy, actions.Dismiss);
+            var close = Painted(actions.Dismiss, actions);
+            actions.Zoom.Text = "500%";
+            Render(actions, bounds.Size, target);
+            Require(close == Painted(actions.Dismiss, actions), "pin zoom readout moved buttons");
+        }
+        Snapshot("pin-actions", target, actions.RenderSize);
         SettingsAndOcr(target);
         PinsAndFeedback(target);
         MenuVariants(target);
@@ -945,9 +1105,48 @@ internal static class PorcelainSmoke
         }
     }
 
+    static void CheckPinMark(ImagePinWindow pin, RenderTargetBitmap target)
+    {
+        Require(!pin.PinMark.IsHitTestVisible && Bounds(pin.PinMark, pin.ContentHost) == new Rect(pin.ContentHost.RenderSize),
+            "pin corner changed image alignment or pointer input");
+        double scale = target.DpiX / 96;
+        int pad = (int)Math.Round(10 * scale);
+        int width = (int)Math.Round(pin.ContentHost.ActualWidth * scale);
+        int height = (int)Math.Round(pin.ContentHost.ActualHeight * scale);
+        int shortest = Math.Min(width, height);
+        int arm = shortest < 2 ? 0 : (int)Math.Round(Math.Min(12 * scale, shortest * 0.5));
+        int stroke = shortest < 2 ? 0 : Math.Min((int)Math.Round(2 * scale), Math.Max(1, shortest / 3));
+        int side = pad + (int)Math.Ceiling(14 * scale) + 2;
+        var zoom = new int[side * side];
+        var buffer = System.Runtime.InteropServices.GCHandle.Alloc(zoom, System.Runtime.InteropServices.GCHandleType.Pinned);
+        try
+        {
+            typeof(PinZoomProxy).GetMethod("DrawPinMark", Shared).Invoke(null,
+                new object[] { buffer.AddrOfPinnedObject(), side, pad, width, height, scale });
+        }
+        finally { buffer.Free(); }
+
+        var screen = new int[zoom.Length];
+        target.CopyPixels(new Int32Rect(0, 0, side, side), screen, side * 4, 0);
+        const int red = unchecked((int)0xFFFF5031);
+        for (int y = 0; y < side; y++)
+        for (int x = 0; x < side; x++)
+        {
+            int i = y * side + x;
+            bool expected = x >= pad && y >= pad && x < pad + arm + stroke && y < pad + arm + stroke &&
+                (x < pad + stroke || y < pad + stroke);
+            Require(zoom[i] == (expected ? red : 0), "zoom corner or margin mismatch");
+            // The alpha=1 resize handle over the corner can reduce red by one level.
+            if ((screen[i] == red || screen[i] == unchecked((int)0xFFFE5031)) != expected)
+                throw new InvalidOperationException(string.Format("corner at {0},{1} ({2}%, image {3}x{4}) expected {5} got {6:X8}",
+                    x, y, scale * 100, width, height, expected, screen[i]));
+        }
+    }
+
     static void PinsAndFeedback(RenderTargetBitmap target)
     {
-        foreach (var text in new[] { "一个短句", "清晨六点，山谷里还有薄雾。\n沿着湖岸向西，能看见第一束光。", new String('测', 2500) })
+        foreach (var text in new[] { "一个短句", "清晨六点，山谷里还有薄雾。\n沿着湖岸向西，能看见第一束光。", "名称\t数量\t价格\r\n积分\t\t92.40",
+            "名称\t数量\t价格\r\n" + new string('画', 130) + "\t\t92.40", new String('测', 2500) })
         {
             var note = new TextPinWindow(text);
             var frame = (FrameworkElement)note.Content;
@@ -962,7 +1161,14 @@ internal static class PorcelainSmoke
             Require(Bounds(note.HoverActions, frame).Bottom <= body.Top && body == Bounds(note.TextScroller, frame),
                 "note buttons overlap or shift text");
             if (text.StartsWith("清晨")) Snapshot("note", target, size);
-            note.BeginInlineEdit();
+            if (text.Length > 1000) Snapshot("note-overflow", target, size);
+            if (text.Contains("\t") && text.Length > 100)
+            {
+                Require(note.TextScroller.ScrollableWidth > 0 && note.TextScroller.ScrollableHeight == 0 &&
+                    size.Height < 180, "one wide table row generated extra note height");
+                Snapshot("note-table", target, size);
+            }
+            note.BtnEditNote.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Render(frame, size, target);
             Require(note.NoteEditorBox.Text == text && note.HoverActions.Visibility == Visibility.Collapsed, "note edit state");
             if (text.StartsWith("清晨")) Snapshot("note-edit", target, size);
@@ -977,15 +1183,73 @@ internal static class PorcelainSmoke
             note.CloseWithoutArchive();
         }
 
-        foreach (var size in new[] { new Size(80, 56), new Size(380, 260), new Size(226, 402) })
+        // Check every supported column count and the plain-text fallback. Varying a
+        // label in the middle must not shift the toolbar or the baseline of the last cell.
+        for (int columns = 2; columns <= 25; columns++)
+        {
+            var headings = new string[columns];
+            var values = new string[columns];
+            for (int i = 0; i < columns; i++) { headings[i] = "列" + i; values[i] = "12"; }
+            values[0] = "文档截图与标注";
+            values[columns - 1] = "92.40";
+            string data = string.Join("\t", headings) + "\r\n" + string.Join("\t", values);
+            if (columns == 3)
+                data = "项目\t数量\t合计\r\n会员月卡\t12\t1,280.00\r\n积分\t\t92.40\r\n截图与标注工具\t1\t18.00";
+            var note = new TextPinWindow(data);
+            var frame = (FrameworkElement)note.Content;
+            var size = new Size(note.Width, note.Height);
+            Render(frame, size, target);
+            var body = Bounds(note.TextScroller, frame);
+            Require(note.NoteColumns.Items.Count == (columns > 24 ? 0 : columns) &&
+                Bounds(note.HoverActions, frame).Bottom <= body.Top, "pin table columns or actions");
+            if (columns <= 24)
+            {
+                var first = (FrameworkElement)note.NoteColumns.ItemContainerGenerator.ContainerFromIndex(0);
+                var last = (FrameworkElement)note.NoteColumns.ItemContainerGenerator.ContainerFromIndex(columns - 1);
+                var left = Bounds(first, frame);
+                var right = Bounds(last, frame);
+                Require(left.Right <= right.Left + .01 && Math.Abs(left.Top - right.Top) < .1 &&
+                    Math.Abs(left.Height - right.Height) < 1, "table column overlap at " + columns);
+            }
+            else Require(note.NoteTextBlock.Text == data, "fallback dropped cells");
+            if (columns == 3)
+            {
+                Snapshot("note-data", target, size);
+                Require((string)note.NoteColumns.Items[1] == "数量\r\n12\r\n\r\n1", "empty middle cell collapsed");
+                note.BeginInlineEdit();
+                Render(frame, size, target);
+                Require(note.NoteEditorBox.Text == data, "display alignment changed the underlying text");
+            }
+            note.CloseWithoutArchive();
+        }
+
+        foreach (var size in new[] { new Size(1, 40), new Size(6, 42), new Size(41, 13),
+            new Size(80, 56), new Size(380, 260), new Size(226, 402) })
         {
             var bmp = new Bitmap((int)size.Width, (int)size.Height);
-            using (var g = System.Drawing.Graphics.FromImage(bmp)) g.Clear(GdiColor.SteelBlue);
+            bool transparent = size.Width == 41;
+            if (!transparent)
+                using (var g = System.Drawing.Graphics.FromImage(bmp)) g.Clear(GdiColor.SteelBlue);
             var image = new ImagePinWindow(bmp, null, new NativeRect(0, 0, bmp.Width, bmp.Height));
-            var bounds = new Size(size.Width + 20, size.Height + 20);
+            double dpi = target.DpiX / 96;
+            VisualTreeHelper.SetRootDpi(image.PinSurface, new DpiScale(dpi, dpi));
+            double pad = Math.Round(10 * dpi) / dpi;
+            image.PinSurface.Margin = new Thickness(pad);
+            // At 100% zoom each image pixel is one device pixel, even at fractional desktop DPI.
+            var bounds = new Size(size.Width / dpi + pad * 2, size.Height / dpi + pad * 2);
             Render(image.PinSurface, bounds, target);
             var body = Bounds(image.ContentHost, image.PinSurface);
-            Require(body.Size == size, "image pin size changed");
+            Require(Math.Abs(body.Width * dpi - size.Width) < 0.01 && Math.Abs(body.Height * dpi - size.Height) < 0.01,
+                "image pin size changed at " + dpi + " from " + size + "px to " + body.Size + " DIPs");
+            CheckPinMark(image, target);
+            using (var exported = (Bitmap)Invoke(image, "RenderCurrentMergedBitmap"))
+            {
+                Require(exported.Size == bmp.Size, "corner changed exported image size");
+                for (int y = 0; y < Math.Min(30, exported.Height); y++)
+                for (int x = 0; x < Math.Min(30, exported.Width); x++)
+                    Require(exported.GetPixel(x, y).ToArgb() == (transparent ? 0 : GdiColor.SteelBlue.ToArgb()),
+                        "corner leaked into copied, saved or OCR pixels");
+            }
             image.MicroHudText.Text = "100%";
             image.MicroHud.Opacity = 1;
             Render(image.PinSurface, bounds, target);
@@ -993,10 +1257,14 @@ internal static class PorcelainSmoke
             image.SetClickThrough(true);
             Render(image.PinSurface, bounds, target);
             Require(body == Bounds(image.ContentHost, image.PinSurface), "click-through shifted image");
+            CheckPinMark(image, target);
             image.SetClickThrough(false);
             image.Rotate90Clockwise();
             Render(image.PinSurface, new Size(bounds.Height, bounds.Width), target);
             Require(image.ImageStage.Width == size.Height && image.ImageStage.Height == size.Width, "rotation dimensions");
+            CheckPinMark(image, target);
+            Invoke(image, "SetPinOpacity", 0.5);
+            Require(image.PinMark.Opacity == 0.5, "pin mark ignored opacity");
             image.CloseWithoutArchive();
         }
 
@@ -1057,37 +1325,40 @@ internal static class PorcelainSmoke
                 Snapshot(page + "-" + size.Height, target, size);
                 if (close.IsEmpty)
                 {
-                    close = Bounds(w.CloseButton, frame);
-                    emblem = Bounds(w.Emblem, frame);
+                    close = Painted(w.CloseButton, frame);
+                    emblem = Painted(w.Emblem, frame);
                 }
-                Require(close == Bounds(w.CloseButton, frame) && emblem == Bounds(w.Emblem, frame), "heading shifted");
-                Require(new Rect(size).Contains(Bounds(w.ContentHost, frame)) &&
-                    !Bounds(w.TitleButton, frame).IntersectsWith(emblem), page + " clipped at " + size);
+                Require(close == Painted(w.CloseButton, frame) && emblem == Painted(w.Emblem, frame), "corner controls shifted");
+                Require(new Rect(size).Contains(Painted(w.ContentHost, frame)) &&
+                    Painted(w.TitleButton, frame).Contains(emblem), page + " clipped at " + size);
                 CheckSettingsCorners(frame, target);
-                if (page != "hotkeys") continue;
-                var keys = Bounds(w.PinKeysPanel, frame);
-                Require(!Bounds(w.ResetKeysBtn, frame).IntersectsWith(close), "reset overlaps close");
-                Require(keys.Bottom <= size.Height - 8 && keys.Contains(Bounds(w.HotkeyPinBtn, frame)), "shortcut bounds");
-                Require(w.TogglePinsKey.Text == PinManager.ToggleVisibilityShortcut && w.RestorePinKey.Text == PinManager.RestoreShortcut &&
-                    w.PassThroughKey.Text == PinManager.ClickThroughShortcut, "shortcut display differs from registrations");
-                double previous = Bounds(w.HotkeyPinBtn, frame).Bottom;
-                foreach (var label in new[] { w.TogglePinsKey, w.RestorePinKey, w.PassThroughKey })
-                {
-                    var rect = Bounds(label, frame);
-                    Require(label.FontSize >= 14 && rect.Top >= previous && keys.Contains(rect) &&
-                        rect.Left - keys.Left > 78 && size.Height - rect.Bottom >= 18, "pin shortcut clipped at " + size);
-                    previous = rect.Bottom;
-                }
+                var anchor = Painted(w.ContentHost, frame);
+                var active = page == "hotkeys" ? (FrameworkElement)w.HotkeyPinBtn :
+                    page == "general" ? (FrameworkElement)w.FormatJpgRadio : w.CheckUpdateBtn;
+                double right = Painted(active, frame).Right;
                 w.TitleButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 w.PageMenu.BeginAnimation(UIElement.OpacityProperty, null);
                 Render(frame, size, target);
-                Require(w.PageMenu.Visibility == Visibility.Visible && new Rect(size).Contains(Bounds(w.TabBtnAbout, frame)),
-                    "navigation menu placement");
-                Snapshot("menu-" + size.Height, target, size);
-                w.TabBtnHotkeys.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Require(w.PageMenu.Visibility == Visibility.Visible && new Rect(size).Contains(Painted(w.TabBtnAbout, frame)) &&
+                    Painted(w.PageMenu, frame).Right <= Painted(w.ContentHost, frame).Left + .1 &&
+                    Math.Abs(right - Painted(active, frame).Right) < 1.5, "orbit covered or moved controls " + page + " " + size + " menu=" + Painted(w.PageMenu, frame) + " last=" + Painted(w.TabBtnAbout, frame) + " content=" + Painted(w.ContentHost, frame) + " right=" + right + "/" + Painted(active, frame).Right);
+                Snapshot("orbit-" + page + "-" + size.Height, target, size);
+                Invoke(w, "HideMenu", false);
+                Render(frame, size, target);
+                if (page != "hotkeys") continue;
+                Require(w.FindName("TogglePinsKey") == null && w.FindName("RestorePinKey") == null &&
+                    w.FindName("PassThroughKey") == null, "fixed shortcuts in editable list");
+                double previous = anchor.Top;
+                foreach (var key in new[] { w.HotkeyRegionBtn, w.HotkeyFullscreenBtn, w.HotkeyQuickSaveFullscreenBtn, w.HotkeyPinBtn })
+                {
+                    var rect = Painted(key, frame);
+                    Require(rect.Top >= previous - .1 && rect.Bottom < Painted(w.ResetKeysBtn, frame).Top &&
+                        rect.Right <= size.Width && rect.Height > 34, "key row clipped at " + size);
+                    previous = rect.Bottom;
+                }
                 w.HotkeyRegionBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Render(frame, size, target);
-                Require(keys == Bounds(w.PinKeysPanel, frame) && close == Bounds(w.CloseButton, frame), "recording changed layout");
+                Require(anchor == Painted(w.ContentHost, frame) && close == Painted(w.CloseButton, frame), "recording changed layout");
                 Snapshot("record-" + size.Height, target, size);
                 Invoke(w, "StopHotkeyRecording");
             }
@@ -1100,6 +1371,26 @@ internal static class PorcelainSmoke
         var frame = (FrameworkElement)w.Content;
         var size = new Size(w.Width, w.Height);
         SettingsVariants(w, target);
+        Require(LumeShotSettingsWindow.OrbitSector(new Point(143, 38)) == 0 &&
+            LumeShotSettingsWindow.OrbitSector(new Point(103, 103)) == 1 &&
+            LumeShotSettingsWindow.OrbitSector(new Point(38, 145)) == 2 &&
+            LumeShotSettingsWindow.OrbitSector(new Point(24, 19)) == -1, "invalid wheel sector");
+        Invoke(w, "OpenMenu", false);
+        Invoke(w, "FollowOrbit", new Point(101, 100));
+        for (int i = 0; i < 16; i++) Pump();
+        Require(w.PageHotkeys.Visibility == Visibility.Visible, "hover must preview before press");
+        Invoke(w, "FollowOrbit", new Point(21, 19));
+        Require(w.PageAbout.Visibility == Visibility.Visible, "center must restore original");
+        Invoke(w, "FollowOrbit", new Point(100, 102));
+        Pump();
+        Require(w.PageHotkeys.Visibility == Visibility.Visible, "preview did not follow direction reversal");
+        Invoke(w, "FollowOrbit", new Point(159, 50));
+        Invoke(w, "FollowOrbit", new Point(276, 53));
+        for (int i = 0; i < 5; i++) Pump();
+        Require(w.PageMenu.Visibility == Visibility.Collapsed && w.PageHotkeys.Visibility == Visibility.Visible,
+            "exiting across another sector changed the right-hand action");
+        w.SelectTab("about");
+        Render(frame, size, target);
         var anchor = Bounds(w.OpenConfigFolderBtn, frame);
         var action = Bounds(w.CheckUpdateBtn, frame);
         foreach (var state in new[]
@@ -1123,8 +1414,8 @@ internal static class PorcelainSmoke
             Render(frame, size, target);
             Require(Bounds(w.CheckUpdateBtn, frame) == action && Bounds(w.OpenConfigFolderBtn, frame) == anchor,
                 "update state moved adjacent controls");
-            Require(Bounds(w.UpdateStatusText, frame).Left > anchor.Right &&
-                Bounds(w.UpdateStatusText, frame).Bottom < action.Top, "status overlap");
+            Require(Bounds(w.UpdateStatusText, frame).Top >= action.Bottom &&
+                Bounds(w.UpdateStatusText, frame).Bottom < anchor.Top, "status overlap");
             Require((w.UpdateProgress.Visibility == Visibility.Visible) == (percent >= 0), "progress visibility");
             if (percent >= 0)
             {
@@ -1137,6 +1428,36 @@ internal static class PorcelainSmoke
         var unread = new Size(500, 46);
         var expanded = new Size(500, 222);
         var model = new OcrSelectionModel();
+        var tableModel = new OcrSelectionModel();
+        tableModel.SetLines(new[] { Cell("名称", 1, 1, 28), Cell("数量", 90, 1, 28), Cell("金额", 184, 1, 28),
+            Cell("积分", 1, 23, 28), Cell("92.40", 184, 23, 40) });
+        ocr.UpdateFromModel(tableModel);
+        ocr.OpenEditor(tableModel.BuildAllText());
+        Render(ocr, expanded, target);
+        Require(ocr.EditorTextBox.TextWrapping == TextWrapping.NoWrap && ocr.EditorTextBox.AcceptsTab &&
+            ocr.GetActiveEditorTextOrNull().Contains("\t\t") && (ocr.EditorTextBox.Background as SolidColorBrush).Color.R < 50 &&
+            (ocr.EditorTextBox.Foreground as SolidColorBrush).Color.R > 230, "OCR table visibility or spacing");
+        Snapshot("ocr-table", target, expanded);
+        var copy = Bounds(ocr.BtnCopy, ocr.MainBarContainer);
+        string wide = new string('账', 38) + "\t12\t1,280.00";
+        string wideTable = string.Join("\r\n", new[] { wide, wide, wide, wide, wide, wide });
+        ocr.SyncEditorTextIfOpen(wideTable);
+        Render(ocr, expanded, target);
+        Require(ocr.EditorTextBox.ExtentWidth > ocr.EditorTextBox.ViewportWidth &&
+            ocr.EditorTextBox.ExtentHeight > ocr.EditorTextBox.ViewportHeight &&
+            copy == Bounds(ocr.BtnCopy, ocr.MainBarContainer), "wide table is clipped or shifted the toolbar");
+        Snapshot("ocr-scroll", target, expanded);
+        Pump(); // complete the initial focus before simulating a user scroll
+        ocr.EditorTextBox.ScrollToVerticalOffset(80);
+        Render(ocr, expanded, target);
+        ocr.EditorTextBox.ScrollToHorizontalOffset(220);
+        Pump();
+        Render(ocr, expanded, target);
+        Require(ocr.EditorTextBox.HorizontalOffset > 0 && ocr.EditorTextBox.VerticalOffset > 0 &&
+            ocr.GetActiveEditorTextOrNull() == wideTable, "scroll test at " + ocr.EditorTextBox.HorizontalOffset + ", " +
+                ocr.EditorTextBox.VerticalOffset + ", matching text " + (ocr.GetActiveEditorTextOrNull() == wideTable));
+        Snapshot("ocr-scrolled", target, expanded);
+        ocr.ResetEditor();
         var line = new DetectedOcrLine(new NativeRect(5, 3, 69, 12), "清晨六点，山谷里还有薄雾。", null);
         var more = new DetectedOcrLine(new NativeRect(5, 50, 67, 12), "沿着湖岸向西，能看见第一束光。", null);
         ocr.SetRecognizingState();

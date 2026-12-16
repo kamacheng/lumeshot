@@ -1,16 +1,12 @@
 using System;
 using System.Diagnostics;
 using System.IO;
-using System.Globalization;
-using System.Windows.Data;
 using System.Runtime.InteropServices;
-using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
-using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
 using Dapplo.Ini;
 using Dapplo.Windows.Input.Enums;
@@ -35,18 +31,6 @@ using log4net;
 
 namespace Greenshot.Settings.Views
 {
-    // Use the actual client area, including when DPI or the work area changes.
-    public sealed class BelowSize : IValueConverter
-    {
-        public double Limit { get; set; }
-
-        public object Convert(object value, Type targetType, object parameter, CultureInfo culture) =>
-            value is double length && length > 0 && length < Limit;
-
-        public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) =>
-            throw new NotSupportedException();
-    }
-
     /// <summary>
     /// Swiss viewfinder settings. Settings take effect when edited.
     /// </summary>
@@ -54,10 +38,10 @@ namespace Greenshot.Settings.Views
     {
         private static readonly ILog Log = LogManager.GetLogger(typeof(LumeShotSettingsWindow));
 
-        private const int CompactWidth = 462;
-        private const int CompactHeight = 288;
+        private const int CompactWidth = 528;
+        private const int CompactHeight = 336;
 
-        // The short header is the first adaptation. Scale only if even that layout cannot fit.
+        // Keep the quadrant circular and the hit sectors aligned when the work area is smaller.
         private void FitClientArea(object sender, SizeChangedEventArgs e)
         {
             if (e.NewSize.Width <= 0 || e.NewSize.Height <= 0) return;
@@ -98,6 +82,7 @@ namespace Greenshot.Settings.Views
             _tabButtons = new[] { TabBtnGeneral, TabBtnHotkeys, TabBtnAbout };
             _tabPages = new FrameworkElement[] { PageGeneral, PageHotkeys, PageAbout };
 
+            InitializeOrbit();
             Loaded += OnWindowLoaded;
             Deactivated += (_, _) =>
             {
@@ -145,6 +130,7 @@ namespace Greenshot.Settings.Views
 
         protected override void OnClosed(EventArgs e)
         {
+            HideMenu(false);
             _updateOperation?.Cancel();
             StopHotkeyRecording();
             SaveIniQuietly();
@@ -162,72 +148,12 @@ namespace Greenshot.Settings.Views
             if (e.ChangedButton == MouseButton.Left && e.ButtonState == MouseButtonState.Pressed)
             {
                 StopHotkeyRecording();
-                try { DragMove(); } catch { }
+                if (e.ClickCount == 2) CenterOnActiveMonitor();
+                else try { DragMove(); } catch (InvalidOperationException) { }
             }
         }
 
         private void CloseButton_Click(object sender, RoutedEventArgs e) => Close();
-
-        private void TitleButton_Click(object sender, RoutedEventArgs e)
-        {
-            StopHotkeyRecording();
-            if (PageMenu.Visibility == Visibility.Visible)
-            {
-                HideMenu();
-                return;
-            }
-
-            PageMenu.Visibility = Visibility.Visible;
-            MenuChevron.RenderTransform = new ScaleTransform(1, -1);
-            _tabButtons[_activeTabIndex].Focus();
-            PorcelainMotion.Reveal(PageMenu, 85);
-        }
-
-        private void DismissPageMenu(object sender, MouseButtonEventArgs e)
-        {
-            e.Handled = true;
-            HideMenu();
-        }
-
-        private void HideMenu(bool focusTitle = true)
-        {
-            if (PageMenu.Visibility != Visibility.Visible) return;
-            PageMenu.Visibility = Visibility.Collapsed;
-            MenuChevron.RenderTransform = Transform.Identity;
-            if (focusTitle) TitleButton.Focus();
-        }
-
-        private void TabButton_Click(object sender, RoutedEventArgs e)
-        {
-            if (sender is Button button) SwitchTab(Array.IndexOf(_tabButtons, button), true);
-        }
-
-        private void SwitchTab(int index, bool animate)
-        {
-            HideMenu();
-            if (index < 0 || index >= _tabPages.Length) index = 0;
-            if (animate && _activeTabIndex == index) return;
-            StopHotkeyRecording();
-            _activeTabIndex = index;
-            PageTitle.Text = (string)_tabButtons[index].Content;
-            HotkeyHintText.Visibility = index == 1 ? Visibility.Visible : Visibility.Collapsed;
-            for (int i = 0; i < _tabPages.Length; i++)
-            {
-                bool current = i == index;
-                _tabPages[i].Visibility = current ? Visibility.Visible : Visibility.Collapsed;
-                _tabButtons[i].Tag = current ? "Current" : null;
-            }
-            if (index == 2) PopulateDisplaysAndPaths();
-            if (!IsLoaded || !animate) return;
-            PorcelainMotion.Reveal(_tabPages[index], 90, 0.7);
-            if (!SystemParameters.ClientAreaAnimation) return;
-            SunPosition.BeginAnimation(TranslateTransform.XProperty,
-                new DoubleAnimation(-7, 0, TimeSpan.FromMilliseconds(145))
-                {
-                    EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
-                    FillBehavior = FillBehavior.Stop
-                });
-        }
 
         #region Load & Persist Settings
 
@@ -236,10 +162,6 @@ namespace Greenshot.Settings.Views
             _isLoading = true;
             try
             {
-                TogglePinsKey.Text = PinManager.ToggleVisibilityShortcut;
-                RestorePinKey.Text = PinManager.RestoreShortcut;
-                PassThroughKey.Text = PinManager.ClickThroughShortcut;
-
                 AutostartSwitch.IsChecked = StartupHelper.IsAutostartEnabled();
 
                 string trayRecipe = _conf.TrayClickRecipe ?? string.Empty;
@@ -503,7 +425,7 @@ namespace Greenshot.Settings.Views
                 if (key == Key.Escape)
                 {
                     e.Handled = true;
-                    if (PageMenu.Visibility == Visibility.Visible) HideMenu();
+                    if (MenuOpen) CancelMenu();
                     else Close();
                 }
                 else if (key == Key.Tab && Keyboard.Modifiers.HasFlag(ModifierKeys.Control))
@@ -512,12 +434,26 @@ namespace Greenshot.Settings.Views
                     int direction = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) ? -1 : 1;
                     SwitchTab((_activeTabIndex + _tabPages.Length + direction) % _tabPages.Length, true);
                 }
-                else if (PageMenu.Visibility == Visibility.Visible && (key == Key.Up || key == Key.Down))
+                else if (key == Key.M && Keyboard.Modifiers == ModifierKeys.Alt)
                 {
                     e.Handled = true;
-                    int current = Array.FindIndex(_tabButtons, button => button.IsKeyboardFocused);
-                    if (current < 0) current = _activeTabIndex;
-                    _tabButtons[(current + (key == Key.Up ? -1 : 1) + _tabButtons.Length) % _tabButtons.Length].Focus();
+                    if (MenuOpen) CancelMenu();
+                    else OpenMenu(true);
+                }
+                else if (MenuOpen && (key == Key.Up || key == Key.Down || key == Key.Left || key == Key.Right))
+                {
+                    e.Handled = true;
+                    _keyboardMenu = true;
+                    CancelPreview();
+                    _closeDelay.Stop();
+                    int direction = key == Key.Up || key == Key.Left ? -1 : 1;
+                    PreviewTab((_activeTabIndex + direction + _tabButtons.Length) % _tabButtons.Length);
+                    _tabButtons[_activeTabIndex].Focus();
+                }
+                else if (MenuOpen && key == Key.Enter)
+                {
+                    e.Handled = true;
+                    HideMenu();
                 }
                 return;
             }

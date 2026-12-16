@@ -2,6 +2,8 @@ using System;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
 using Greenshot.Styles;
 
 namespace Greenshot.Ocr
@@ -31,11 +33,18 @@ namespace Greenshot.Ocr
         public OcrActionToolbar()
         {
             InitializeComponent();
+            IsVisibleChanged += (_, _) => { if (!IsVisible) StopScan(); };
             MouseLeftButtonDown += (s, e) => e.Handled = true;
             MouseLeftButtonUp += (s, e) => e.Handled = true;
             MouseRightButtonDown += (s, e) => e.Handled = true;
             MouseRightButtonUp += (s, e) => e.Handled = true;
             MouseDoubleClick += (s, e) => e.Handled = true;
+            EditorTextBox.PreviewMouseWheel += (_, e) =>
+            {
+                if (Keyboard.Modifiers != ModifierKeys.Shift || EditorTextBox.ExtentWidth <= EditorTextBox.ViewportWidth) return;
+                EditorTextBox.ScrollToHorizontalOffset(EditorTextBox.HorizontalOffset - e.Delta * .65);
+                e.Handled = true;
+            };
         }
 
         public bool IsEditorOpen => _isEditorOpen;
@@ -88,10 +97,30 @@ namespace Greenshot.Ocr
             return new Point(x, bar - (IsEditorOpen && !ExpandEditorDownward ? drawer : 0));
         }
 
-        public void SetRecognizingState() => SetUnavailable("正在识别文字…");
+        public void SetRecognizingState()
+        {
+            SetUnavailable("正在识别文字…");
+            if (!SystemParameters.ClientAreaAnimation) return;
+            Scan.Visibility = Visibility.Visible;
+            // Fast reads finish before the indicator appears. Keep the photograph untouched.
+            ScanPosition.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(-Scan.Width, ScanTrack.ActualWidth > 0 ? ScanTrack.ActualWidth : RootGrid.Width,
+                TimeSpan.FromMilliseconds(950))
+            {
+                BeginTime = TimeSpan.FromMilliseconds(170),
+                RepeatBehavior = RepeatBehavior.Forever
+            });
+        }
+
+        private void StopScan()
+        {
+            if (Scan.Visibility != Visibility.Visible) return;
+            ScanPosition.BeginAnimation(TranslateTransform.XProperty, null);
+            Scan.Visibility = Visibility.Collapsed;
+        }
 
         internal void SetUnavailable(string message)
         {
+            StopScan();
             _allSelected = false;
             ResetEditor();
             BtnSelectAll.Tag = null;
@@ -108,9 +137,10 @@ namespace Greenshot.Ocr
                 return;
             }
 
+            StopScan();
             BtnSelectAll.IsEnabled = BtnEdit.IsEnabled = BtnPinText.IsEnabled = BtnCopy.IsEnabled = true;
             _allSelected = model.IsAllSelected;
-            StatusText.Text = model.HasSelection ? $"已选 {model.SelectedLineCount} 行" : $"共 {model.LineCount} 行 · 点击选择";
+            StatusText.Text = model.HasSelection ? $"{model.SelectedLineCount} / {model.LineCount} 行" : $"共 {model.LineCount} 行";
             UpdateEditorLabels();
             BtnSelectAll.Content = !_isEditorOpen && _allSelected ? "取消全选" : "全选";
             BtnSelectAll.Tag = !_isEditorOpen && _allSelected ? "Selected" : null;
@@ -133,7 +163,7 @@ namespace Greenshot.Ocr
             {
                 if (!_isEditorOpen) return;
                 EditorTextBox.Focus();
-                EditorTextBox.CaretIndex = EditorTextBox.Text.Length;
+                if (!_edited) EditorTextBox.ScrollToHome();
             }), System.Windows.Threading.DispatcherPriority.Input);
         }
 
@@ -161,8 +191,14 @@ namespace Greenshot.Ocr
             _settingText = true;
             try
             {
+                bool table = text.Contains("\t");
+                EditorTitle.Text = table ? "校对表格" : "校对文字";
+                EditorTitle.ToolTip = table ? "用 Tab 分列，可粘贴到表格。按住 Shift 滚动可横向查看。" : null;
+                TextBlock.SetLineHeight(EditorTextBox, table ? 27 : 25);
+                EditorTextBox.TextWrapping = table ? TextWrapping.NoWrap : TextWrapping.Wrap;
+                EditorTextBox.HorizontalScrollBarVisibility = table ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled;
                 EditorTextBox.Text = text;
-                EditorTextBox.CaretIndex = EditorTextBox.Text.Length;
+                EditorTextBox.CaretIndex = 0;
             }
             finally
             {
@@ -195,6 +231,7 @@ namespace Greenshot.Ocr
 
         public void ResetEditor()
         {
+            StopScan();
             CloseEditor();
             _editorSource = _pendingSource = null;
             _edited = false;

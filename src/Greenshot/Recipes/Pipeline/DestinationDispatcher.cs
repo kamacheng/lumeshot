@@ -29,6 +29,7 @@ using Greenshot.Base;
 using Greenshot.Base.Core;
 using Greenshot.Base.Core.Enums;
 using Greenshot.Base.Core.Export;
+using Greenshot.Base.Core.FileFormat;
 using Greenshot.Base.Interfaces;
 using Greenshot.Base.Interfaces.Plugin;
 using Greenshot.Base.Recipes;
@@ -117,7 +118,11 @@ namespace Greenshot.Recipes.Pipeline
 
             var sharedFileOutputSettings = context.Properties.TryGetValue("Destination.SurfaceOutputSettings", out var sosObj) && sosObj is SurfaceOutputSettings customSos
                 ? customSos
-                : new SurfaceOutputSettings();
+                : new SurfaceOutputSettings
+                {
+                    PreferFastPng = context.Recipe.Id == RecipeManager.RecipeIdQuickSaveFullScreen &&
+                                     WellKnownFileFormats.IsEqualFormat(WellKnownFileFormats.Png, CoreConfig.OutputFileFormat)
+                };
 
             bool skipFileDestinations = false;
             if (hasFileDestination && promptQuality && userInteraction.IsInteractive)

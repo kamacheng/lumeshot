@@ -600,7 +600,6 @@ namespace Greenshot.Capturing.Views
                 ShowLive(true);
             }
             ShowCapturedCursor();
-            DrawCrosshairLines();
 
             _cursorPos = WindowCapture.GetCursorLocationRelativeToScreenBounds();
             _previousMousePos = WindowCapture.GetCursorLocationSafe();
@@ -1993,13 +1992,13 @@ namespace Greenshot.Capturing.Views
             {
                 Cursor = textTool.HoveredLine != null ? Cursors.Hand : Cursors.Cross;
             }
-            else
+            else if (Cursor != Cursors.None)
             {
                 Cursor = Cursors.Cross;
             }
             ForEachOverlay(overlay => overlay.OnMouseMove());
             UpdatePanels();
-            UpdateCrosshair(_activeTool.ShowsCrosshair);
+            UpdateCrosshair(_activeTool.ShowsCrosshair && (Cursor == Cursors.Cross || Cursor == Cursors.None));
             UpdateZoomer();
 
             if (redrawFeatures)
@@ -2210,8 +2209,8 @@ namespace Greenshot.Capturing.Views
             var text = CreateText($"{size.Width} × {size.Height}", 9.4, (Brush)FindResource("SizeTextBrush"), bold: true);
             var screen = GetMonitorBoundsForRect(rect);
             var gap = Math.Round(8 * _dpiScale);
-            var width = Math.Ceiling(Math.Max(82 * _dpiScale, text.Width + 20 * _dpiScale));
-            var height = Math.Ceiling(Math.Max(24 * _dpiScale, text.Height + 4 * _dpiScale));
+            var width = Math.Ceiling(Math.Max(86 * _dpiScale, text.Width + 29 * _dpiScale));
+            var height = Math.Ceiling(Math.Max(25 * _dpiScale, text.Height + 4 * _dpiScale));
             var left = Math.Max(screen.Left + gap, Math.Min(rect.Left, screen.Right - width - gap));
             var top = rect.Top - gap - height;
             if (top < screen.Top + gap) top = Math.Max(screen.Top + gap, rect.Top + gap);
@@ -2219,7 +2218,9 @@ namespace Greenshot.Capturing.Views
             using (var dc = LabelLayer.Open())
             {
                 dc.DrawRectangle((Brush)FindResource("RulerBackgroundBrush"), null, new Rect(left, top, width, height));
-                dc.DrawText(text, new Point(Math.Round(left + (width - text.Width) / 2), Math.Round(top + (height - text.Height) / 2)));
+                dc.DrawRectangle((Brush)FindResource("RulerBrush"), null,
+                    new Rect(left + 9 * _dpiScale, top + (height - 11 * _dpiScale) / 2, 2 * _dpiScale, 11 * _dpiScale));
+                dc.DrawText(text, new Point(Math.Round(left + (width - text.Width) / 2 + 5 * _dpiScale), Math.Round(top + (height - text.Height) / 2)));
                 if (!string.IsNullOrEmpty(debugText))
                     dc.DrawText(CreateText(debugText, 12, (Brush)FindResource("DebugTextBrush")), new Point(rect.X, rect.Y));
             }
@@ -2241,40 +2242,21 @@ namespace Greenshot.Capturing.Views
 
         #region crosshair and zoomer
 
-        /// <summary>
-        /// The crosshair lines are drawn once over the whole capture, moving them is a transform
-        /// </summary>
-        private void DrawCrosshairLines()
-        {
-            var pen = new Pen((Brush)FindResource("CrosshairBrush"), 1);
-            var contrast = new Pen(new SolidColorBrush(Color.FromArgb(0x42, 0x14, 0x14, 0x11)), 1);
-            contrast.Freeze();
-            pen.Freeze();
-            using (var dc = VerticalLine.Open())
-            {
-                dc.DrawLine(contrast, new Point(1.5, 0), new Point(1.5, _screenBounds.Height));
-                dc.DrawLine(pen, new Point(0.5, 0), new Point(0.5, _screenBounds.Height));
-            }
-            using (var dc = HorizontalLine.Open())
-            {
-                dc.DrawLine(contrast, new Point(0, 1.5), new Point(_screenBounds.Width, 1.5));
-                dc.DrawLine(pen, new Point(0, 0.5), new Point(_screenBounds.Width, 0.5));
-            }
-        }
-
         private void UpdateCrosshair(bool show)
         {
-            // Not in a remote session, where every repaint of the screen costs bandwidth
-            var visibility = show && !_isRemoteSession ? Visibility.Visible : Visibility.Collapsed;
-            VerticalLine.Visibility = visibility;
-            HorizontalLine.Visibility = visibility;
-            if (visibility != Visibility.Visible)
+            // The two guides share the marker's translation, but not its DPI scale.
+            // Skip screen-wide repaints in a remote session, as before.
+            bool guides = show && !_isRemoteSession;
+            if (guides)
             {
-                return;
+                AimPosition.X = _cursorPos.X;
+                AimPosition.Y = _cursorPos.Y;
             }
-
-            VerticalLinePosition.X = _cursorPos.X;
-            HorizontalLinePosition.Y = _cursorPos.Y;
+            VerticalLine.Visibility = HorizontalLine.Visibility = guides ? Visibility.Visible : Visibility.Collapsed;
+            bool custom = guides && !SystemParameters.HighContrast;
+            Aim.Visibility = custom ? Visibility.Visible : Visibility.Collapsed;
+            if (custom) Cursor = Cursors.None;
+            else if (Cursor == Cursors.None) Cursor = Cursors.Cross;
         }
 
         private void InitializeZoomer()
@@ -2474,7 +2456,8 @@ namespace Greenshot.Capturing.Views
             ZoomerGrid.Data = lines;
             double start = Math.Round((ZoomSourceSize / 2) * pixel);
             double side = zoomSize - 2 * start;
-            ZoomerCrosshair.Data = new RectangleGeometry(new Rect(start, start, side, side));
+            ZoomerCrosshair.Data = new RectangleGeometry(new Rect(start + .5, start + .5, Math.Max(1, side - 1), Math.Max(1, side - 1)));
+            ZoomerRing.StrokeThickness = Math.Round(4 * _dpiScale);
             ZoomerSelectionLayer.Clip = new RectangleGeometry(new Rect(0, 0, zoomSize, zoomSize));
             UpdateColorPickerBadgeLayout(zoomSize);
         }
